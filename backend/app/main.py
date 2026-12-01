@@ -1,0 +1,88 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from .feed import FeedService
+from .latest import LatestFeed, LatestService
+from .models import FeedResponse, HealthResponse, MediaType, SearchResponse
+from .search import SearchService
+from .settings import get_settings
+from .topics import TopicCatalog, TopicContent, catalog, topics_by_id
+from .streaming import router as streaming_router
+from .events import router as events_router
+
+settings = get_settings()
+feed_service = FeedService(settings)
+search_service = SearchService(settings)
+latest_service = LatestService(settings)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    worker = asyncio.create_task(latest_service.run())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+app = FastAPI(
+    title=settings.app_name,
+    version="2.0.0",
+    description="Backend tổng hợp metadata YouTube, Spotify và RSS VNExpress cho Limo Play.",
+    lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+app.include_router(streaming_router)
+app.include_router(events_router)
+
+
+@app.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    return HealthResponse(status="ok", service=settings.app_name)
+
+
+@app.get("/api/v1/feed", response_model=FeedResponse)
+async def feed(refresh: bool = Query(False, description="Bỏ cache và lấy nội dung mới")) -> FeedResponse:
+    if refresh:
+        feed_service.invalidate()
+    return await feed_service.get_feed()
+
+
+@app.get("/api/v1/latest", response_model=LatestFeed)
+async def latest() -> LatestFeed:
+    return latest_service.snapshot
+
+
+@app.get("/api/v1/search", response_model=SearchResponse)
+async def search(
+    category: MediaType,
+    q: str = Query(..., min_length=2, max_length=100),
+) -> SearchResponse:
+    query = " ".join(q.split())
+    if len(query) < 2:
+        raise HTTPException(status_code=422, detail="Enter at least two characters.")
+    return await search_service.search(category, query)
+
+
+@app.get("/api/v1/topics", response_model=TopicCatalog)
+async def list_topics() -> TopicCatalog:
+    return catalog
+
+
+@app.get("/api/v1/topics/{topic_id}/content", response_model=TopicContent)
+async def topic_content(topic_id: str) -> TopicContent:
+    topic = topics_by_id.get(topic_id)
+    if topic is None:
+        raise HTTPException(status_code=404, detail="Unknown topic.")
+    results = await asyncio.gather(*(search_service.search(kind, topic.queries[kind]) for kind in MediaType))
+    return TopicContent(sources=dict(zip(MediaType, results, strict=True)))

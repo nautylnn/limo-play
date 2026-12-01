@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Limo Play",
+    "slug": "limo-play",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "scheme": "limoplay",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }],
+      "expo-web-browser",
+      "./plugins/withAndroidQueries"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "spotify",
+          "youtube"
+        ]
+      }
+    },
+    "android": {
+      "package": "vn.limoplay.entertainment",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#071218",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "events": [
+    {
+      "id": "epl-dota-channels", "game": "dota2", "title": "European Pro League · Dota 2 broadcasts",
+      "tournament": "European Pro League", "teams": [], "kind": "channel", "status": "unknown",
+      "referenceUrl": "https://kick.com/epldota_en1/about",
+      "note": "Public EPL channels found during research. Channel names differ from the older Liquipedia link. Current match, schedule and live status are not verified. Choose a source to check the official player.",
+      "sources": [
+        {"id": "epl-en1", "provider": "kick", "target": "epldota_en1", "language": "English", "label": "EPL English 1", "status": "unverified"},
+        {"id": "epl-en2", "provider": "kick", "target": "epldota_en2", "language": "English", "label": "EPL English 2", "status": "unverified"}
+      ]
+    },
+    {
+      "id": "worlds-2025-swiss-day1", "game": "lol", "title": "All 8 Match Highlights | Worlds 2025 Swiss Stage Day 1",
+      "tournament": "Worlds 2025", "teams": [], "kind": "highlights", "status": "replay",
+      "referenceUrl": "https://www.youtube.com/watch?v=hF9DtDcsR_A",
+      "note": "Public highlight video listed by LoL Esports. Archived highlights, not a current live match. Embedded playback depends on YouTube and the owner's permissions.",
+      "sources": [{"id": "lol-day1-en", "provider": "youtube", "target": "hF9DtDcsR_A", "language": "English", "label": "LoL Esports · YouTube", "status": "replay"}]
+    },
+    {
+      "id": "worlds-2025-swiss-day2", "game": "lol", "title": "EVERY Highlight From Swiss Stage Day 2 | Worlds 2025",
+      "tournament": "Worlds 2025", "teams": [], "kind": "highlights", "status": "replay",
+      "referenceUrl": "https://www.youtube.com/watch?v=d9n2gc1xqvI",
+      "note": "Public Worlds 2025 highlight video. Archived highlights; no automatic stream-status detection is enabled.",
+      "sources": [{"id": "lol-day2-en", "provider": "youtube", "target": "d9n2gc1xqvI", "language": "English", "label": "YouTube · Highlights", "status": "replay"}]
+    }
+  ]
+}

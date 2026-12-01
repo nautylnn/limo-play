@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Limo Play · Room controller</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:36px;background:#0b1119;color:#eef4fa;font:16px system-ui;max-width:1000px;margin:auto}h1{font-size:36px}p{color:#bac8d6;line-height:1.6}section{background:#14202e;border:1px solid #304154;border-radius:18px;padding:24px;margin:20px 0}input,button{font:inherit;padding:14px;border-radius:10px;border:1px solid #435569}input{background:#0b1119;color:white;width:220px}button{background:#c6f36c;color:#122116;cursor:pointer;margin:6px}button:disabled{opacity:.4;cursor:default}.buttons{display:flex;flex-wrap:wrap;gap:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:#c6f36c}#error{color:#ffcf8b}label{display:block;margin-bottom:12px}.brand{letter-spacing:3px;color:#c6f36c;font-size:12px}
+</style>
+<p class="brand">LIMO PLAY / DEMO CONTROLLER</p><h1>One room. Shared playback.</h1>
+<p>Use this controller on your laptop while the Android app plays HLS. Open two tabs to test room state without a second phone. Video playback is in the Android app.</p>
+<section><label for="room">Room code</label><input id="room" value="LIMO-001" maxlength="24"><button id="join">Join / reconnect</button><p id="status" role="status">Not connected</p><p id="error" role="alert"></p></section>
+<section><div class="buttons"><button data-action="load" data-item="demo-pattern">Select Motion Lab</button><button data-action="load" data-item="demo-colors">Select Color Journey</button><button data-action="play">Play</button><button data-action="pause">Pause</button><button data-action="seek" data-delta="-10000">−10 seconds</button><button data-action="seek" data-delta="10000">+10 seconds</button><button data-action="seek" data-position="0">Restart</button></div><pre id="snapshot">Join a room to view its state.</pre></section>
+<p>Classroom demo: anyone in the room can control it; server restart resets rooms. External provider playback is independent of Trip Rooms.</p>
+<script>
+const $=id=>document.getElementById(id);let socket,state,retry,epoch=0,connected=false,pending=false;
+const uid=()=>globalThis.crypto?.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const identity='browser-'+uid();
+function buttons(){document.querySelectorAll('[data-action]').forEach(b=>b.disabled=!connected||pending||(!state?.itemId&&b.dataset.action!=='load'))}
+async function api(path,token,body){const response=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error('Request failed: '+response.status);return response.json()}
+function schedule(n){if(n!==epoch)return;clearTimeout(retry);retry=setTimeout(()=>connect(n),1500)}
+async function connect(n){
+  connected=false;pending=false;buttons();$('status').textContent='Connecting…';
+  try{const auth=await api('/api/v2/auth/device',null,{installationId:identity});const room=$('room').value.trim().toUpperCase();await api('/api/v2/sessions/join',auth.accessToken,{roomId:room});if(n!==epoch)return;
+    const ws=new WebSocket(location.origin.replace(/^http/,'ws')+'/ws/v2/sessions/'+encodeURIComponent(room));socket=ws;state=null;
+    ws.onopen=()=>ws.send(JSON.stringify({type:'auth',token:auth.accessToken}));
+    ws.onmessage=e=>{if(n!==epoch)return;const msg=JSON.parse(e.data);if(msg.type==='snapshot'){state=msg;connected=true;pending=false;$('status').textContent='Connected · '+msg.members+' devices';$('snapshot').textContent=JSON.stringify(msg,null,2);buttons()}else if(msg.type==='error'){pending=false;$('error').textContent=msg.message;buttons()}};
+    ws.onclose=()=>{if(n!==epoch)return;connected=false;pending=false;buttons();$('status').textContent='Disconnected · retrying…';schedule(n)};ws.onerror=()=>ws.close();
+  }catch(e){if(n!==epoch)return;$('error').textContent=e.message;schedule(n)}
+}
+$('join').onclick=()=>{epoch++;clearTimeout(retry);socket?.close();$('error').textContent='';connect(epoch)};
+document.querySelectorAll('[data-action]').forEach(button=>button.onclick=()=>{if(!connected||pending||!state)return;const message={type:'command',commandId:uid(),expectedVersion:state.version,action:button.dataset.action};if(message.action==='load')message.itemId=button.dataset.item;if(message.action==='seek')message.positionMs=Math.max(0,Math.min(90000,button.dataset.position?Number(button.dataset.position):state.positionMs+Number(button.dataset.delta)));pending=true;buttons();$('error').textContent='';socket.send(JSON.stringify(message))});
+buttons();$('join').click();
+</script>
+</html>

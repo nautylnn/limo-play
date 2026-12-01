@@ -1,0 +1,285 @@
+{
+  "reviewedOn": "2026-11-07",
+  "topics": [
+    {
+      "id": "worlds-2026",
+      "title": "CKTG Liên Minh 2026",
+      "category": "Esports",
+      "summary": "Bán kết diễn ra ngày 7–8/11 theo lịch Riot. Xem lịch giải, tìm highlight và nghe nhạc chủ đề Worlds.",
+      "queries": {
+        "article": "CKTG",
+        "youtube": "Worlds 2026 highlights Hoàng Luân",
+        "spotify": "League of Legends Worlds anthem"
+      },
+      "musicContext": false,
+      "referenceLabel": "Riot Games",
+      "referenceUrl": "https://lolesports.com/en-US/lolesports/news/msi-and-worlds-updates"
+    },
+    {
+      "id": "lien-quan-10",
+      "title": "Liên Quân 10 Fest",
+      "category": "Esports",
+      "summary": "Sự kiện tại Mỹ Đình ngày 7–8/11 kết hợp chung kết Đấu Trường Danh Vọng và nhạc hội.",
+      "queries": {
+        "article": "Liên Quân",
+        "youtube": "Liên Quân 10 Fest 2026",
+        "spotify": "Liên Quân Mobile"
+      },
+      "musicContext": false,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/nhung-hoat-dong-se-khuay-dong-lien-quan-10-fest-5141703.html"
+    },
+    {
+      "id": "bocelli",
+      "title": "Andrea Bocelli ở Đà Lạt",
+      "category": "Âm nhạc",
+      "summary": "Theo dõi đêm diễn tại Đà Lạt và khám phá các bản thu của giọng tenor người Italy.",
+      "queries": {
+        "article": "Bocelli",
+        "youtube": "Andrea Bocelli Đà Lạt 2026",
+        "spotify": "Andrea Bocelli"
+      },
+      "musicContext": false,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/maestro-andrea-bocelli-dien-tren-san-khau-phu-guong-tai-da-lat-5140950.html"
+    },
+    {
+      "id": "concert-viet",
+      "title": "Mùa concert nhạc Việt",
+      "category": "Âm nhạc",
+      "summary": "Tìm hiểu các đêm nhạc Việt quy mô lớn, xem tiết mục sân khấu và khám phá V-Pop.",
+      "queries": {
+        "article": "concert",
+        "youtube": "concert nhạc Việt 2026",
+        "spotify": "V-Pop"
+      },
+      "musicContext": false,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/lan-song-concert-van-nguoi-xem-cua-nhac-viet-5135107.html"
+    },
+    {
+      "id": "nhac-trinh",
+      "title": "Nhạc Trịnh và Tokiko Kato",
+      "category": "Âm nhạc",
+      "summary": "Tìm lại câu chuyện về Diễm xưa qua các bản trình diễn tiếng Việt và tiếng Nhật.",
+      "queries": {
+        "article": "Tokiko Kato",
+        "youtube": "Tokiko Kato Diễm Xưa",
+        "spotify": "Trịnh Công Sơn Diễm Xưa"
+      },
+      "musicContext": false,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/danh-ca-nhat-yeu-nhac-trinh-tro-lai-viet-nam-5129413.html"
+    },
+    {
+      "id": "kpop",
+      "title": "Các thế hệ thần tượng K-pop",
+      "category": "Âm nhạc",
+      "summary": "Tìm bài giới thiệu các thế hệ thần tượng, video tổng hợp và nhạc K-pop.",
+      "queries": {
+        "article": "Kpop",
+        "youtube": "các thế hệ thần tượng Kpop",
+        "spotify": "K-pop generations"
+      },
+      "musicContext": false,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/5-the-he-than-tuong-giai-ma-kpop-5140852.html"
+    },
+    {
+      "id": "phim-thang-11",
+      "title": "Phim chiếu rạp tháng 11",
+      "category": "Phim ảnh",
+      "summary": "Khám phá lịch phim Việt và phim quốc tế trong tháng, trailer và nhạc phim.",
+      "queries": {
+        "article": "ra rạp",
+        "youtube": "phim chiếu rạp tháng 11 2026 trailer",
+        "spotify": "movie soundtracks"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/bom-tan-an-do-cung-loat-phim-viet-ra-rap-thang-11-5139285.html"
+    },
+    {
+      "id": "tuan-le-so",
+      "title": "Tuần lễ Số Quốc tế Việt Nam",
+      "category": "Công nghệ",
+      "summary": "Theo dõi các nội dung thảo luận về công nghệ số, AI và hợp tác quốc tế.",
+      "queries": {
+        "article": "Tuần lễ Số",
+        "youtube": "Tuần lễ Số Quốc tế Việt Nam 2026",
+        "spotify": "focus electronic"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/nhung-van-de-noi-bat-se-thao-luan-tai-tuan-le-so-2026-5136980.html"
+    },
+    {
+      "id": "ai4vn",
+      "title": "Ngày hội trí tuệ nhân tạo AI4VN",
+      "category": "Công nghệ",
+      "summary": "Tìm hiểu các phiên thảo luận và hoạt động trình diễn AI ở Việt Nam.",
+      "queries": {
+        "article": "trí tuệ nhân tạo Việt Nam",
+        "youtube": "AI4VN 2026",
+        "spotify": "deep focus"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/hom-nay-khai-mac-ngay-hoi-tri-tue-nhan-tao-viet-nam-2026-5140602.html"
+    },
+    {
+      "id": "ai-thuc-chien",
+      "title": "AI Thực chiến mùa 2",
+      "category": "Công nghệ",
+      "summary": "Khám phá cuộc thi ứng dụng AI và tìm các video giải thích những bài toán thực tế.",
+      "queries": {
+        "article": "AI Thực chiến",
+        "youtube": "AI Thực chiến mùa 2",
+        "spotify": "coding focus"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/gan-1-000-ho-so-dang-ky-tham-du-ai-thuc-chien-mua-2-5133141.html"
+    },
+    {
+      "id": "xe-buyt-hcm",
+      "title": "Đổi lộ trình xe buýt TP.HCM",
+      "category": "Di chuyển",
+      "summary": "Xem thông tin thay đổi tuyến qua khu Đại học Quốc gia và các khu vực thi công metro. Mở bài gốc để kiểm tra tuyến cụ thể.",
+      "queries": {
+        "article": "tuyến xe buýt",
+        "youtube": "13 tuyến xe buýt TP HCM đổi lộ trình",
+        "spotify": "morning commute"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/13-tuyen-xe-buyt-tp-hcm-doi-lo-trinh-5141501.html"
+    },
+    {
+      "id": "bong-ro-tre",
+      "title": "Giải bóng rổ trẻ VnExpress",
+      "category": "Thể thao",
+      "summary": "Xem trang giải, tìm highlight và chọn nhạc cho lúc tập luyện.",
+      "queries": {
+        "article": "bóng rổ trẻ",
+        "youtube": "Giải bóng rổ trẻ VnExpress 2026",
+        "spotify": "basketball workout"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/the-thao/giai-bong-ro-tre-vnexpress"
+    },
+    {
+      "id": "v-league",
+      "title": "V-League 2026–2027",
+      "category": "Thể thao",
+      "summary": "Theo dõi lịch đấu, kết quả và tìm highlight của giải bóng đá quốc nội.",
+      "queries": {
+        "article": "V-League",
+        "youtube": "V-League 2026 2027 highlights",
+        "spotify": "football workout"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/the-thao/v-league"
+    },
+    {
+      "id": "the-cong-afc",
+      "title": "Thể Công ở AFC Champions League Two",
+      "category": "Thể thao",
+      "summary": "Đọc diễn biến vòng bảng và tìm video trận Thể Công gặp FC Seoul.",
+      "queries": {
+        "article": "Thể Công",
+        "youtube": "Thể Công FC Seoul AFC Champions League Two 2026",
+        "spotify": "football stadium anthems"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/the-cong-thung-8-ban-sau-hai-tran-truoc-clb-cua-han-quoc-5140844.html"
+    },
+    {
+      "id": "le-hoi-da-lat",
+      "title": "Lễ hội cuối năm ở Đà Lạt",
+      "category": "Du lịch",
+      "summary": "Tìm các sự kiện mùa cuối năm ở Đà Lạt và video gợi ý cho chuyến đi.",
+      "queries": {
+        "article": "Đà Lạt lễ hội",
+        "youtube": "Đà Lạt lễ hội cuối năm 2026",
+        "spotify": "Da Lat chill"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/da-lat-sap-to-chuc-chuoi-le-hoi-dip-cuoi-nam-5135675.html"
+    },
+    {
+      "id": "tam-giac-mach",
+      "title": "Lễ hội hoa tam giác mạch",
+      "category": "Du lịch",
+      "summary": "Tìm hiểu mùa hoa ở vùng cao Tuyên Quang và xem video trải nghiệm lễ hội.",
+      "queries": {
+        "article": "tam giác mạch",
+        "youtube": "lễ hội hoa tam giác mạch 2026",
+        "spotify": "Vietnam road trip"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/tuyen-quang-khai-mac-le-hoi-hoa-tam-giac-mach-5138368.html"
+    },
+    {
+      "id": "fansipan",
+      "title": "Lễ hội sen đá Fansipan",
+      "category": "Du lịch",
+      "summary": "Khám phá các hoạt động trồng cây, làm bánh và trải nghiệm tại Fansipan.",
+      "queries": {
+        "article": "sen đá Fansipan",
+        "youtube": "lễ hội sen đá Fansipan 2026",
+        "spotify": "mountain acoustic"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/trai-nghiem-lam-banh-trong-cay-tai-le-hoi-sen-da-fansipan-5140358.html"
+    },
+    {
+      "id": "ba-vi",
+      "title": "Du lịch cuối tuần ở Ba Vì",
+      "category": "Du lịch",
+      "summary": "Tìm thông tin về mùa du lịch Ba Vì, cảnh quan và lưu ý khi đông khách.",
+      "queries": {
+        "article": "Ba Vì",
+        "youtube": "du lịch Ba Vì mùa dã quỳ",
+        "spotify": "weekend road trip"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/un-tac-vi-13-000-khach-do-den-vuon-quoc-gia-ba-vi-5139338.html"
+    },
+    {
+      "id": "am-thuc-binh-tay",
+      "title": "Quán cháo ở Bình Tây",
+      "category": "Đời sống",
+      "summary": "Đọc câu chuyện về quán cháo bình dân và xem video ẩm thực khu Chợ Lớn.",
+      "queries": {
+        "article": "cháo Bình Tây",
+        "youtube": "ẩm thực Bình Tây Chợ Lớn",
+        "spotify": "Saigon cafe chill"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/quan-chao-gia-2-nghin-dong-mo-ban-sau-ba-thang-dong-cua-5137470.html"
+    },
+    {
+      "id": "gia-xang",
+      "title": "Điểm tin giá xăng tháng 11",
+      "category": "Đời sống",
+      "summary": "Đọc bản tin điều chỉnh giá xăng và tìm các bản tin giải thích về chi phí đi lại.",
+      "queries": {
+        "article": "giá xăng",
+        "youtube": "giá xăng Việt Nam tháng 11 2026 bản tin",
+        "spotify": "commute chill"
+      },
+      "musicContext": true,
+      "referenceLabel": "VnExpress",
+      "referenceUrl": "https://vnexpress.net/diem-tin-17h-gia-xang-ve-sat-21-000-dong-mot-lit-chay-truong-hoc-o-ha-noi-hang-tram-hoc-sinh-so-tan-5141283.html"
+    }
+  ]
+}
