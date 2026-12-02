@@ -41,6 +41,9 @@ class SearchService:
         self._cache: OrderedDict[tuple[MediaType, str], tuple[float, SearchResponse]] = OrderedDict()
         self._locks = {kind: asyncio.Lock() for kind in MediaType}
 
+    def clear(self) -> None:
+        self._cache.clear()
+
     async def search(self, kind: MediaType, query: str) -> SearchResponse:
         # All article queries share one recent RSS snapshot.
         key = (kind, "" if kind == MediaType.ARTICLE else query)

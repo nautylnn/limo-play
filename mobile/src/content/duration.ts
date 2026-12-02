@@ -22,6 +22,10 @@ export function durationLabel(item: MediaCard, language: 'vi' | 'en') {
   const duration = itemDuration(item);
   if (!duration) return language === 'vi' ? 'Chưa rõ thời lượng' : 'Duration unknown';
   if (duration.estimated) return language === 'vi' ? `~${Math.max(1, Math.ceil(duration.seconds / 60))} phút · tóm tắt` : `~${Math.max(1, Math.ceil(duration.seconds / 60))} min · summary`;
+  if (item.mediaType === 'article') {
+    const mins = Math.max(1, Math.round(duration.seconds / 60));
+    return language === 'vi' ? `~${mins} phút đọc` : `~${mins} min read`;
+  }
   const total = Math.ceil(duration.seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }

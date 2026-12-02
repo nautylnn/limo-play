@@ -1,17 +1,39 @@
-const { withAndroidManifest } = require('expo/config-plugins');
+const {
+  AndroidConfig,
+  withAndroidColors,
+  withAndroidManifest,
+  withAndroidStyles,
+} = require('expo/config-plugins');
 
 module.exports = function withAndroidQueries(config) {
+  config = withAndroidColors(config, (configWithColors) => {
+    configWithColors.modResults = AndroidConfig.Colors.assignColorValue(configWithColors.modResults, {
+      name: 'splashscreen_background',
+      value: '#18191a',
+    });
+    configWithColors.modResults = AndroidConfig.Colors.assignColorValue(configWithColors.modResults, {
+      name: 'iconBackground',
+      value: '#18191a',
+    });
+    return configWithColors;
+  });
+
+  config = withAndroidStyles(config, (configWithStyles) => {
+    configWithStyles.modResults = AndroidConfig.Styles.assignStylesValue(configWithStyles.modResults, {
+      add: true,
+      parent: AndroidConfig.Styles.getAppThemeGroup(),
+      name: 'android:windowBackground',
+      value: '@color/splashscreen_background',
+    });
+    return configWithStyles;
+  });
+
   return withAndroidManifest(config, (configWithManifest) => {
     const { manifest } = configWithManifest.modResults;
-    // LAN-only classroom builds need HTTP video and ws://. Rebuild after changing
-    // this URL. HTTPS builds do not enable cleartext traffic.
-    try {
-      const endpoint = new URL(process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000');
-      const lan = /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(endpoint.hostname);
-      if (endpoint.protocol === 'http:' && lan && manifest.application?.[0]) {
-        manifest.application[0].$['android:usesCleartextTraffic'] = 'true';
-      }
-    } catch { /* Invalid URLs are reported by the app request layer. */ }
+    // Allow HTTP LAN connections to lecturer/teammate Docker servers configured at runtime.
+    if (manifest.application?.[0]) {
+      manifest.application[0].$['android:usesCleartextTraffic'] = 'true';
+    }
     manifest.queries = manifest.queries ?? [];
     manifest.queries.push(
       {

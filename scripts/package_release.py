@@ -12,10 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 ROOT_FILES = (
-    "README.md", "SHARE_AND_TEST.md", "TEST_FEEDBACK_TEMPLATE.md",
-    "EVENTS_WATCH_NOW_GUIDE.md", "NEXT_PHASE_STEP_BY_STEP.md",
-    "RUN_STREAMING_MVP.md", "docker-compose.yml", ".gitignore",
-    "CONTRIBUTING.md",
+    "README.md", "docker-compose.yml", ".gitignore", "CONTRIBUTING.md",
 )
 FIXED_FILES = (
     "backend/requirements.txt", "backend/requirements-tested.txt",
@@ -26,7 +23,6 @@ FIXED_FILES = (
     "outputs/STREAMING_MVP_VERIFICATION.md", "outputs/PERSONAL_HUB_VERIFICATION.md",
     "outputs/EVENT_DIRECTORY_VERIFICATION.md",
     "outputs/SOURCE_PACKAGE_VERIFICATION.md",
-    "docs/UI_V5_REVIEW.md",
     ".github/workflows/ci.yml", ".github/dependabot.yml", ".github/PULL_REQUEST_TEMPLATE.md",
 )
 TREES = {
@@ -34,6 +30,7 @@ TREES = {
     "backend/tests": {".py"},
     "backend/scripts": {".py"},
     "backend/media": {".m3u8", ".ts", ".md"},
+    "docs": {".md"},
     "mobile/src": {".ts", ".tsx"},
     "mobile/assets": {".png", ".jpg", ".jpeg", ".svg", ".webp"},
     "mobile/plugins": {".js"},
@@ -95,8 +92,8 @@ def main():
     payloads = {name: safe_file(name).read_bytes() for name in files}
     manifest = {
         "product": "Limo Play", "releaseDate": release_date,
-        "distribution": "source-expo-go-lan", "entryGuide": "README.md",
-        "python": "3.11", "expoSdk": 58,
+        "distribution": "source-docker-apk", "entryGuide": "README.md",
+        "python": "3.11+", "expoSdk": 58,
         "files": [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                   for name, data in payloads.items()],
     }

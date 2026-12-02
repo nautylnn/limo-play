@@ -1,7 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import { Appearance, DEFAULT_PREFERENCES, Language, parsePreferences, PREFERENCES_KEY } from './preferences';
+import {
+  Appearance,
+  DEFAULT_PREFERENCES,
+  Language,
+  normalizeServerUrl,
+  OpenMode,
+  parsePreferences,
+  PREFERENCES_KEY,
+  setRuntimeServerUrl,
+} from './preferences';
 
 const dark = {
   root: '#18191a', surface: '#242526', elevated: '#3a3b3c', overlay: 'rgba(0,0,0,.68)',
@@ -14,9 +23,21 @@ const light: typeof dark = {
   text: '#050505', body: '#1c1e21', muted: '#65676b', border: '#dadde1', cardBorder: '#dddfe2', inputBorder: '#ccd0d5',
 };
 export type Palette = typeof dark;
-type Ui = { colors: Palette; darkMode: boolean; appearance: Appearance; language: Language;
-  setAppearance: (value: Appearance) => void; setLanguage: (value: Language) => void;
-  t: (vi: string, en: string) => string; persistenceError: boolean };
+type Ui = {
+  colors: Palette;
+  darkMode: boolean;
+  appearance: Appearance;
+  language: Language;
+  openMode: OpenMode;
+  serverUrl: string;
+  prefsReady: boolean;
+  setAppearance: (value: Appearance) => void;
+  setLanguage: (value: Language) => void;
+  setOpenMode: (value: OpenMode) => void;
+  setServerUrl: (value: string) => void;
+  t: (vi: string, en: string) => string;
+  persistenceError: boolean;
+};
 const UiContext = createContext<Ui | null>(null);
 
 export function UiProvider({ children }: { children: ReactNode }) {
@@ -29,11 +50,18 @@ export function UiProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     void AsyncStorage.getItem(PREFERENCES_KEY).then(raw => {
-      if (alive && !edited.current) setPrefs(parsePreferences(raw));
+      if (alive && !edited.current) {
+        const parsed = parsePreferences(raw);
+        setRuntimeServerUrl(parsed.serverUrl);
+        setPrefs(parsed);
+      }
     }).catch(() => { if (alive) setPersistenceError(true); })
       .finally(() => { if (alive) setReady(true); });
     return () => { alive = false; };
   }, []);
+  useEffect(() => {
+    setRuntimeServerUrl(prefs.serverUrl);
+  }, [prefs.serverUrl]);
   useEffect(() => {
     if (!ready) return;
     // Serialize writes so quick changes cannot persist an older preference last.
@@ -41,11 +69,23 @@ export function UiProvider({ children }: { children: ReactNode }) {
       .then(() => setPersistenceError(false), () => setPersistenceError(true));
   }, [prefs, ready]);
   const darkMode = prefs.appearance === 'system' ? system !== 'light' : prefs.appearance === 'dark';
-  const value = useMemo<Ui>(() => ({ ...prefs, darkMode, colors: darkMode ? dark : light, persistenceError,
+  const value = useMemo<Ui>(() => ({
+    ...prefs,
+    darkMode,
+    colors: darkMode ? dark : light,
+    persistenceError,
+    prefsReady: ready,
     setAppearance: appearance => { edited.current = true; setPrefs(old => ({ ...old, appearance })); },
     setLanguage: language => { edited.current = true; setPrefs(old => ({ ...old, language })); },
+    setOpenMode: openMode => { edited.current = true; setPrefs(old => ({ ...old, openMode })); },
+    setServerUrl: raw => {
+      edited.current = true;
+      const normalized = normalizeServerUrl(raw);
+      setRuntimeServerUrl(normalized);
+      setPrefs(old => ({ ...old, serverUrl: normalized }));
+    },
     t: (vi, en) => prefs.language === 'vi' ? vi : en,
-  }), [prefs, darkMode, persistenceError]);
+  }), [prefs, darkMode, persistenceError, ready]);
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
 }
 

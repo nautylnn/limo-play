@@ -1,124 +1,219 @@
 # Limo Play
 
-Limo Play is an Android entertainment hub for passengers and commuters. It opens on **Discover** and has dedicated **News**, **Music**, **Video**, and **Game** sections. It displays VnExpress RSS summaries and original pages inside the app, opens Spotify from an app-owned music detail, plays eligible YouTube videos through the official embedded player, and includes an offline block puzzle. Settings supports **Vietnamese/English** UI and **Dark/Light/Use device theme** with local persistence.
+Limo Play is an Android passenger entertainment hub built with **Expo (React Native)** and a **FastAPI + Docker** backend. It opens on **Discover** and includes dedicated **News (VnExpress, Thanh Niên, Tuổi Trẻ)**, **Music (YouTube Music)**, **Video (YouTube)**, and **Game (Quick Blocks)** tabs.
 
-## What you need
+### Key Features
 
-- A Windows laptop with PowerShell, Python **3.11** (including the Windows Python launcher), and npm with **Node.js 24 LTS (24.3+)** recommended. Node.js 22.13+ on the 22.x line and Node.js 26+ are also supported.
-- An Android phone with **Expo Go compatible with Expo SDK 58**. See the [Expo Go downloads](https://expo.dev/go) if the phone reports a version mismatch.
-- The laptop and phone on the same Wi-Fi network. You need internet access for installation and provider content.
+- **Figma-Aligned Dark & Light UI:** `#18191a` / `#242526` dark mode and `#f0f2f5` / `#ffffff` light mode with `#c6f36c` lime accents, Dark/Light/System theme persistence, and **Vietnamese / English** language switching. Native websites respect each provider's own theme (e.g., news sites remain light; YouTube syncs with the app's Dark/Light setting).
+- **Branded Dark Launch & Loading Screen:** Opens on a `#18191a` splash and loading screen while initial content loads (no white flash).
+- **30 News Articles (3 Top Homepage Stories + 27 Newest):** Combines the lead story from VnExpress, Thanh Niên, and Tuổi Trẻ homepages with the newest RSS articles, refreshed every **5 minutes** (`300s`), with Docker-estimated reading times.
+- **3-Category YouTube Feed (9 Channels + Filter):** Pulls latest videos from **News** (VTV24, Thanh Niên, Tuổi Trẻ), **Esports** (LoL Esports, Liên Quân Mobile eSports-Garena, VALORANT Champions Tour), and **Sports** (Kplus Sports, TV360 Thể Thao, VTVcab - On Champions League), with in-app category filter pills and 90° auto-landscape fullscreen video playback.
+- **YouTube Music Charts, In-App Player & New Releases (12-Hour Reset):** Features **Daily Top 100 Global** and **Daily Top 100 Vietnam** at the top (tapping either loads all 100 ranked `#1–#100` songs in rank order without extra unrelated videos) plus live **New Releases** from `music.youtube.com/new_releases`, refreshed every **12 hours** (`43200s`). Tapping any song plays it directly inside the app via the embedded official YouTube player with **Previous / Next** and auto-advance controls (plus one-tap **Play on in-app YT Music** fallback for label-restricted tracks).
+- **3 / 5 / 10-Minute Time Filter:** Filter Discover and category lists to fit short trips.
+- **Instant Website Search Popup:** Searching in News, Music, or Video pops open the corresponding provider search page inside the unified in-app browser (or external app).
+- **Unified In-App Browser with Remembered Sign-In:** Opens VnExpress, Thanh Niên, Tuổi Trẻ, YouTube, and YouTube Music inside Limo Play's embedded WebView by default (including article **Read original**) with persistent cookies and storage so account logins are remembered across sessions.
+- **OS-Style Launcher & Open-Mode Switch:** Quick-launch icons at the top of **Discover** and below each category's list let you jump directly to VnExpress, Thanh Niên, Tuổi Trẻ, YouTube, or YouTube Music, and switch anytime between **In-app browser** (default) and **Phone apps**.
+- **Runtime Docker Server IP & Quick Standalone Fallback:** Lecturers and teammates can configure their computer's Wi-Fi IP in **Settings → Docker Server** (no rebuild needed), and if Docker is unreachable, tap **Switch to standalone** right next to **Retry** on the main screen.
+- **Offline Quick Blocks Game with Sound Effects:** Built-in 6×6 block puzzle with bundled sound effects for piece placement, line clears, victory, and game over (plus sound toggle).
 
-This walkthrough runs the source in Expo Go. It requires no Android Studio, emulator, APK, or provider API keys. The app can show sample cards without credentials.
+---
 
-## 1. Extract and set up the project
+## Project Structure
 
-If you received a ZIP, extract it first. Open PowerShell in the extracted folder that contains this README and the `backend`, `mobile`, and `scripts` folders. You can open that folder in File Explorer, type `powershell` in the address bar, and press Enter.
-
-```powershell
-py -3.11 --version
-node --version
-npm.cmd --version
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Setup.ps1
+```text
+limo-play/
+├── backend/                  # FastAPI backend, RSS/API adapters, Dockerfile & pytest suite
+├── mobile/                   # Expo React Native Android app, on-device fallback & tests
+├── scripts/                  # PowerShell setup/dev runners & source release packager
+├── docs/
+│   ├── UI_V5_REVIEW.md       # UI v5 design review & verification record
+│   └── archive/              # Archived guides from earlier MVP phases
+├── outputs/                  # Phase verification reports
+├── docker-compose.yml        # Zero-key one-command Docker backend setup
+├── CONTRIBUTING.md           # Contribution & CI workflow
+└── README.md
 ```
 
-The setup script installs backend dependencies into `backend\.venv`, installs mobile dependencies, and creates local `.env` files from the templates if needed. Run it on each tester's laptop. The startup scripts use the project's Python environment directly.
+---
 
-## 2. Start the backend in Terminal 1
+## Quick Start for Lecturers & Teammates (Install APK + Docker Server)
 
-From the project root, run the following and keep the terminal open.
+### Step 1 — Install the Android APK on your phone
+
+1. Obtain `app-release.apk` (from `mobile/android/app/build/outputs/apk/release/app-release.apk` or the shared release file).
+2. Transfer it to your Android phone (USB cable, Google Drive, etc.) and tap to install — or install via USB with **USB Debugging** enabled:
+   ```powershell
+   adb install ".\mobile\android\app\build\outputs\apk\release\app-release.apk"
+   ```
+3. If Android prompts, allow **"Install unknown apps"** for your file manager/browser, then tap **Install**.
+
+> **Note:** The APK works immediately in **Standalone on-device mode** even without a Docker server running. Follow Steps 2–4 below to test it against your own local Docker backend.
+
+---
+
+### Step 2 — Run your own Docker backend (zero API keys required)
+
+Make sure **Docker Desktop** (Windows/macOS) or **Docker Engine + Compose** (Linux) is running. From the `limo-play/` project root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Backend.ps1
+docker compose up --build
 ```
 
-On the laptop, open [the backend health check](http://127.0.0.1:8000/api/v2/health). A JSON response confirms that the backend is reachable from the laptop. You can inspect the feed at [the catalogue endpoint](http://127.0.0.1:8000/api/v1/feed).
+The FastAPI server starts on port `8000` with **zero `.env` or API key setup required** and serves:
+- **30 News Articles** (3 top homepage stories + 27 newest RSS stories across VnExpress, Thanh Niên, and Tuổi Trẻ + reading-time estimation, `300s` auto-reset)
+- **3-Category YouTube Video Feed** (latest from 9 News, Esports, and Sports channels + video duration estimation)
+- **YouTube Music Charts & New Releases** (**Daily Top 100 Global**, **Daily Top 100 Vietnam** with full 100-track ranked API `/api/v1/music/playlist/{playlist_id}`, and live **New Releases** with `43200s` 12-hour reset)
 
-## 3. Find the laptop's Wi-Fi address
+Verify in your computer's browser:
+- Health check: `http://127.0.0.1:8000/health` (expect `{"status":"ok","service":"Limo Play API"}`)
+- Combined feed: `http://127.0.0.1:8000/api/v1/feed`
+- Full ranked Top 100 playlist: `http://127.0.0.1:8000/api/v1/music/playlist/PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0`
+- Interactive API docs: `http://127.0.0.1:8000/docs`
 
-Open a second PowerShell window in the project root and run `ipconfig`. Under the **Wireless LAN adapter Wi-Fi** section, find **IPv4 Address**. For example, if it is `192.168.1.25`, open `http://192.168.1.25:8000/api/v2/health` in the phone's browser.
+Stop the container anytime with `Ctrl+C` or `docker compose down`.
 
-Use your own laptop's address. If the JSON opens on your phone, the phone can reach the backend. If it opens only on the laptop, check the troubleshooting section before continuing.
+---
 
-## 4. Start Expo in Terminal 2
+### Step 3 — Find your computer's Wi-Fi IPv4 address
 
-Replace the example IP with your laptop's Wi-Fi IPv4 address.
+Connect your computer and Android phone to the **same private Wi-Fi network** (or a personal mobile hotspot; campus/guest Wi-Fi sometimes blocks device-to-device connections).
+
+- **Windows:** Open PowerShell and run:
+  ```powershell
+  ipconfig
+  ```
+  Look under **Wireless LAN adapter Wi-Fi** → **IPv4 Address** (for example `192.168.1.25`). Avoid `127.0.0.1`, `10.0.2.2`, or VPN/virtual adapter IPs.
+- **macOS / Linux:** Run `ifconfig` or `ip addr` to find your Wi-Fi IPv4 address.
+
+Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/health` in Chrome on the phone (e.g. `http://192.168.1.25:8000/health`). If Windows Firewall prompts for Python/Docker network access, allow it on Private networks.
+
+---
+
+### Step 4 — Connect the APK to your Docker server
+
+1. Open **Limo Play** on your Android phone.
+2. Tap the **Settings (⚙)** icon in the top-right corner → **Docker Server** (`Máy chủ Docker`).
+3. Enter your computer's IP and port (e.g. `192.168.1.25:8000`), or leave the box on its shown placeholder `192.168.1.25:8000` and tap directly.
+4. Tap **Test** (`Kiểm tra`) to confirm `Connected to Limo Play API`, then tap **Save & Connect** (`Lưu & Kết nối`).
+5. Pull down on **Discover** to refresh immediately, or switch back anytime via **Settings → Docker Server → Use standalone mode** (or tap **Switch to standalone** on the connection error banner if Docker is offline).
+
+---
+
+## Feature Walkthrough & Evaluation Checklist
+
+| Area | What to try | Expected result |
+| --- | --- | --- |
+| **Launch screen** | Open the app from cold start | Dark `#18191a` splash with lime `L` badge followed by dark loading view while content loads |
+| **Discover & OS Dock** | Inspect top of **Discover** | OS-style **VnExpress**, **Thanh Niên**, **Tuổi Trẻ**, **YouTube**, and **YouTube Music** launcher icons + quick **In-app browser / Phone apps** toggle pill; 3 items per category below |
+| **Time filter** | Tap `3 min`, `5 min`, `10 min` on Discover/News/Music/Video | Filters items within duration budget (using Docker reading-time & video/track length); tap again to clear |
+| **Category feeds & Top 100 playlists** | Open **News**, **Music**, or **Video** | News shows 30 articles (3 homepage leads + 27 newest); Video offers `All / News / Esports / Sports` filters; Music pins **Daily Top 100 Global** and **Daily Top 100 Vietnam** (tapping loads all 100 ranked `#1–#100` songs without extra recommendations) above live **New Releases** |
+| **Search & Direct Links** | Search keywords or paste a `vnexpress.net`, `thanhnien.vn`, `tuoitre.vn`, `youtu.be`, or `music.youtube.com` link | Search opens the website search popup (or filters local results); direct pasted links open without API keys |
+| **In-App Browser & Sign-In** | Tap **Read original**, **YouTube**, or **YT Music** (with `In-app browser` active) | Opens inside Limo Play's unified WebView toolbar (`←`, `→`, `↻`, `↗`, `✕`); cookies/storage persist login across sessions; news stays light and YouTube syncs Light/Dark setting |
+| **Android Back Flow** | Press hardware Back inside WebView, detail/playlist views, category tabs, or Discover | WebView goes back a page before closing to exact view; track detail backs to its Top 100 playlist → Music tab; Video/News detail backs to its category tab → Discover → *"Press back again to exit"* → exits |
+| **Switch to Phone Apps** | Switch mode to **Phone apps** in Settings, Discover dock, or category footer | Tapping launcher icons or **Open in YouTube Music ↗** hands off to installed phone apps / external browser |
+| **Featured Topics & Latest** | Open **Featured topics** (`Chủ đề nổi bật`) and **Latest updates** (`Mới cập nhật`) on Discover | 20 curated topics with accent-folded filter; live channel/RSS polling snapshot |
+| **Offline Game** | Open **Game** → **Quick Blocks** (`Xếp khối nhanh`) | Place pieces on the 6×6 board offline with placement, clear, win, and game-over sound effects (toggleable) |
+| **Settings Persistence** | Change Theme (Dark/Light/System), Language (VI/EN), Open mode, or Docker Server; relaunch app | All preferences persist across restarts |
+
+---
+
+## Optional Provider API Keys (`backend/.env`)
+
+Without API keys, Docker already serves live VnExpress RSS, live YouTube News channel feeds, and 10 popular Spotify items. To also enable **live keyword search** via YouTube Data API v3 and Spotify Web API on your Docker server:
+
+1. Copy `backend/.env.example` to `backend/.env`.
+2. Fill in `YOUTUBE_API_KEY`, `SPOTIFY_CLIENT_ID`, and `SPOTIFY_CLIENT_SECRET` (plus optional `YOUTUBE_NEWS_CHANNELS`, `VNEXPRESS_RSS_URL`, `CACHE_TTL_SECONDS`).
+3. Restart Docker:
+   ```powershell
+   docker compose up --build
+   ```
+
+---
+
+## Local Development Setup (Without Docker)
+
+If you prefer running the Python backend and Expo Go directly on Windows:
+
+1. **Prerequisites:** Python **3.11 or 3.12**, **Node.js 24 LTS** (or `22.13+`), and **Expo Go (SDK 58)** on Android.
+2. **One-time setup** from `limo-play/`:
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Setup.ps1
+   ```
+3. **Terminal 1 — Start backend:**
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Backend.ps1
+   ```
+4. **Terminal 2 — Start Expo Go** (substitute your Wi-Fi IPv4):
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Mobile.ps1 -LanIp 192.168.1.25
+   ```
+   Scan the QR code in **Expo Go** on Android.
+
+---
+
+## Building the Android APK
+
+### Option A — Local Windows Build (Android Studio + JDK 17/25)
+
+1. Ensure `ANDROID_HOME` (Android SDK with Build-Tools, NDK, CMake, Platform-Tools) and `JAVA_HOME` (e.g. Android Studio's `jbr`) are set.
+2. From `limo-play/mobile/`:
+   ```powershell
+   npm.cmd ci
+   $env:EXPO_PUBLIC_API_MODE = "local"
+   npx.cmd expo prebuild --platform android
+   Push-Location .\android
+   .\gradlew.bat assembleRelease "-PreactNativeArchitectures=arm64-v8a,armeabi-v7a" --no-daemon
+   Pop-Location
+   ```
+3. Output APK: `mobile/android/app/build/outputs/apk/release/app-release.apk`.
+
+> **Windows 260-char path note:** If `ninja.exe` reports `Filename longer than 260 characters` during `:app:buildCMakeRelWithDebInfo`, add `externalNativeBuild { cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=220" } }` in `defaultConfig` and `externalNativeBuild { cmake { buildStagingDirectory file("C:/Temp/.lp-cxx") } }` in `android {}` inside `mobile/android/app/build.gradle` before running `gradlew.bat`.
+
+### Option B — Expo EAS Cloud Build
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-Mobile.ps1 -LanIp 192.168.1.25
+cd mobile
+npx eas-cli login
+npx eas-cli init
+npm.cmd run apk
 ```
 
-Open Expo Go on Android, select **Scan QR code**, and scan the QR code printed in Terminal 2. Keep both terminals open while testing. If you switch Wi-Fi networks and the laptop gets a new IPv4 address, stop Expo with `Ctrl+C`, run the command with the new address, and scan the new QR code.
+---
 
-## 5. Try the current MVP
+## Automated Verification
 
-1. Confirm **Discover** opens first. Select **Tin tức** (News), **Nhạc** (Music), **Video**, and **Game** and check that each opens its own section.
-2. Open a news card and check the VnExpress RSS summary. Tap **Đọc bài gốc** (Read original) to load the original VnExpress page inside Limo Play. Android Back returns to the summary and then to the previous list. Open a music card to check Spotify. Spotify may ask you to sign in.
-3. Open a YouTube card in portrait and tap **Toàn màn hình** (Fullscreen) above the player. With Android auto-rotate enabled, turn the phone sideways and back. Check that the video stays open. Tap **Thoát toàn màn hình** (Exit fullscreen) or press Android Back once to restore the app controls.
-4. Pull down on the catalogue to refresh it. A sample catalogue is expected when provider credentials are absent. A message asking you to retry can indicate a failed feed request.
-5. In each category, enter at least two characters and tap **Tìm**. Try `viet nam` in Video or `Top Hits` in Music with the sample data. In News, try a keyword from a current article title, with or without Vietnamese accents. Tap **×** to return to the category catalogue. Switch categories and back to check that each keeps its own query and results.
-6. In **Discover**, open **Chủ đề nổi bật**. The editorial catalogue starts with 20 topics. Type `xe buyt` to narrow the list or clear the field to see all topics again. Open one topic and check its reference link and the News, Video, and Music sections. Spotify suggestions for topics such as transport and travel are labelled as contextual music.
-7. In **Discover**, open **Mới cập nhật**. After the first backend poll, check the source statuses and dates. YouTube and VnExpress work without credentials. Spotify displays its configuration status until you add credentials. Pull down to read the latest backend snapshot.
-8. Open the **Game** tab and type `xep khoi` to find **Xếp khối nhanh** (Quick Blocks). Tap **Chơi ngay**, choose a piece, and tap a dotted square to place it. A full row or column clears and scores bonus points. A round ends after 12 placements or when the remaining pieces cannot fit. Back returns to the Game catalogue, where **Tiếp tục ván** resumes an unfinished round in the same app session. Tap **Ván mới** on the board to restart. The game runs offline once Limo Play is loaded.
+Run these checks from `limo-play/`:
 
-9. Tap the **gear** to open Settings. Select Appearance or Language, choose an option and close the dialog. Back returns to the previous screen. Relaunch to check persistence. In device mode, change the phone's light/dark setting and check that Limo Play follows it.
-10. Choose **3, 5 or 10 minutes** on Discover, News, Music or Video. Tap the selected option again to clear it. The shared filter includes known-duration items within the budget. Live videos and unknown durations are excluded. News duration estimates cover the **RSS summary only**, not the full original article. Sample video/music cards may have unknown durations, so an empty filtered result is expected without provider metadata. Discover shows up to three items per service; regular lists show up to ten available matches.
-11. Open a news/video/music detail and inspect its other catalogue items. Music requires **Open in Spotify** for actual playback; the hub does not simulate a Spotify progress bar or transport controls. Scroll down/up a long list to check collapsing/restoring header and bottom tabs. Wide/short landscape uses a visible rail.
+```powershell
+# Docker Compose configuration syntax
+docker compose config -q
 
-The English specification and design review checklist for this UI revision are in `outputs/Limo_Play_Assignment01_HCMUT_UI_v5.pdf` and `docs/UI_V5_REVIEW.md`. The companion HTML is an illustrative design reference; it does not test native provider playback.
+# Mobile TypeScript, unit tests (30 tests), and Android JS bundle export
+Push-Location .\mobile
+npm.cmd run typecheck
+npm.cmd test
+$env:EXPO_PUBLIC_API_MODE = "local"
+npx.cmd --no-install expo export --platform android --output-dir dist-ci
+Remove-Item -Recurse -Force dist-ci
+Pop-Location
 
-Esports events, private HLS playback, manual YouTube links, and Trip Room are temporarily hidden from the current mobile UI. Older walkthroughs describe those earlier versions.
+# Backend pytest suite (31 tests) and event catalog validation
+Push-Location .\backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-tested.txt
+.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe .\scripts\validate_events.py
+Pop-Location
+```
+
+---
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| PowerShell says the script file does not exist | Run `Get-ChildItem .\scripts` from the folder containing this README. Extract the ZIP first if needed. |
-| Python or Node.js is missing | Install the versions listed above, reopen PowerShell, and rerun setup. |
-| Phone cannot open the health check | Keep Terminal 1 open, confirm the Wi-Fi IPv4 and port 8000, and verify both devices are on the same Wi-Fi. Check whether Windows Firewall blocks the backend on the private network or whether the router isolates devices. |
-| Expo Go says it cannot connect to Expo CLI | Keep Terminal 2 open, confirm both devices are on the same Wi-Fi, and scan the latest QR code. The Expo connection is separate from the backend health check. |
-| `Fetch request has been canceled` or the app stays on sample content | Check the health URL and then `/api/v1/feed` from the phone's browser. Restart Expo with the correct Wi-Fi IP if needed. |
-| YouTube says the video is unavailable | Try another video card. Availability and embedding are controlled by YouTube and the publisher. |
-
-## Optional provider credentials and development checks
-
-To request live YouTube and Spotify catalogue metadata, configure `YOUTUBE_API_KEY`, `SPOTIFY_CLIENT_ID`, and `SPOTIFY_CLIENT_SECRET` in `backend/.env` and restart the backend. VnExpress uses RSS. Keep actual credentials in the backend and share only the example environment files.
-
-The same credentials enable in-app searches of YouTube videos and Spotify tracks and playlists. Without them, the app labels sample results and offers **Tìm trên YouTube** or **Tìm trên Spotify** to continue on the provider's site. News search covers recent articles from the configured VnExpress RSS feed.
-
-To inspect the search API, open [the interactive API docs](http://127.0.0.1:8000/docs) while the backend is running. Try `GET /api/v1/search` with `category=youtube` and `q=viet nam`. The response contains `items` and a `scope` of `provider`, `rss`, or `demo`.
-
-The editorial catalogue is served by `GET /api/v1/topics`. It includes the review date, summaries, links, and separate search terms for each provider. Opening a topic calls `GET /api/v1/topics/{topic_id}/content`, which runs the three searches in parallel using the same provider cache as category search. A source can return zero matches or sample results independently. Update the editorial selection and its review date in `backend/app/topic_catalog.json`, then restart the backend.
-
-### Configure the latest-content feed
-
-The backend polls when it starts and every 300 seconds after a poll finishes. The latest successful results are kept in memory per source. Failed polls retain those results and report their status. The phone reads `GET /api/v1/latest` every 30 seconds while **Mới cập nhật** is open in the foreground. Pulling down rereads the snapshot, so it does not consume provider quota.
-
-Set these optional values in `backend/.env`, then restart the backend.
-
-| Setting | Default and purpose |
-| --- | --- |
-| `LATEST_POLL_SECONDS` | `300`. For a short test, set `60`. Supported range is 60–3600 seconds. |
-| `LATEST_YOUTUBE_CHANNELS` | `UCvqRdlKsE5Q8mf8YXbdIJLw` (LoL Esports). Comma-separated channel IDs beginning with `UC`, up to eight. |
-| `LATEST_SPOTIFY_ARTISTS` | `5dfZ5uSmzR7VQK0udbAVpf` (Sơn Tùng M-TP). Comma-separated artist IDs, up to eight. Also set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`. |
-| `VNEXPRESS_RSS_URL` | `https://vnexpress.net/rss/tin-moi-nhat.rss`. Select a different feed from the [VnExpress RSS directory](https://vnexpress.net/rss). |
-
-This feed covers a watchlist of channels, artists, and the selected RSS feed. New items appear after their provider publishes them to its feed and the next poll succeeds. Spotify results are recent albums and singles from the configured artists.
-
-Run these checks from the project root after setup.
-
-```powershell
-Push-Location .\mobile
-npm.cmd run typecheck
-npm.cmd test
-Pop-Location
-
-Push-Location .\backend
-.\.venv\Scripts\python.exe -m pytest tests -q
-Pop-Location
-```
-## Repository workflow
-
-- `mobile/` contains the Expo Android app. `backend/` contains FastAPI, provider adapters and backend tests.
-- `scripts/` contains setup, startup and source packaging tools. See [Contributing](CONTRIBUTING.md) for the commands CI runs.
-- GitHub Actions runs backend tests, mobile tests, type checking and an Android bundle check. Successful `main` runs attach a source ZIP and SHA-256 checksum under **Actions → run → Artifacts**.
-
+| `docker compose up` fails to connect to Docker daemon | Open **Docker Desktop** and wait until it shows *Engine running*, then rerun `docker compose up --build`. |
+| **Test** in **Settings → Docker Server** fails | Confirm Docker is running, PC and phone are on the same private Wi-Fi (not campus/guest client-isolated Wi-Fi), Windows Firewall allows port `8000`, and the IP matches `ipconfig`. |
+| Phone browser opens `/health`, but app shows old data | Pull down on **Discover** to force refresh, or wait for the 5-minute sync cycle. |
+| Google / Spotify sign-in inside WebView is blocked by provider | Tap **`↗`** in the In-App Browser toolbar to complete login/playback in Chrome or the official app. |
+| Want to reset back to built-in data without Docker | Open **Settings → Docker Server → Use standalone mode**. |

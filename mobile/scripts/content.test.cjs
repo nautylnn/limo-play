@@ -11,7 +11,17 @@ const { act } = renderer;
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const uiMock = {
   usePaletteStyles: styles => styles,
-  useUi: () => ({ t: (vi, en) => vi, language: 'vi', darkMode: true, colors: { accentIcon: '#c6f36c', border: '#3e4042', text: '#e4e6eb' } }),
+  useUi: () => ({
+    t: (vi, en) => vi,
+    language: 'vi',
+    darkMode: true,
+    openMode: 'in_app',
+    setOpenMode() {},
+    serverUrl: '',
+    setServerUrl() {},
+    prefsReady: true,
+    colors: { accent: '#c6f36c', accentIcon: '#c6f36c', accentText: '#102013', border: '#3e4042', cardBorder: '#323436', surface: '#242526', elevated: '#3a3b3c', muted: '#b0b3b8', text: '#e4e6eb' },
+  }),
 };
 
 function load(relative, mocks = {}) {
@@ -28,7 +38,8 @@ function load(relative, mocks = {}) {
     : name === './duration' ? load('src/content/duration.ts')
     : name === '../ui/SettingsScreen' ? { SettingsScreen: 'SettingsScreen' }
     : require(name),
-    console, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math, WebSocket: mocks.WebSocket };
+    console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, Date, Math,
+    process: mocks.process ?? { env: {} }, fetch: mocks.fetch, WebSocket: mocks.WebSocket };
   vm.runInNewContext(output, context, { filename });
   return module.exports;
 }
@@ -53,6 +64,9 @@ test('Time budgets include exact boundaries, exclude live/unknown and label only
   assert.equal(durations.itemDuration(article).seconds, 61);
   assert.match(durations.durationLabel(article, 'en'), /summary/);
   assert.match(durations.durationLabel(article, 'vi'), /tóm tắt/);
+  const serverArticle = { mediaType: 'article', durationSeconds: 240 };
+  assert.equal(durations.durationLabel(serverArticle, 'en'), '~4 min read');
+  assert.equal(durations.durationLabel(serverArticle, 'vi'), '~4 phút đọc');
 });
 
 test('Preferences ignore corrupt storage; delayed hydration cannot overwrite a user choice and saves stay ordered', async () => {
@@ -165,16 +179,21 @@ test('YouTube parser rejects deceptive hosts, script URLs, invalid IDs and crede
     assert.equal(router.youtubeId(input), null);
   }
 });
-test('Content Router chooses HLS, official YouTube, in-app news and external Spotify', () => {
+test('Content Router chooses HLS, official YouTube, multi-paper in-app news and YouTube Music / Spotify', () => {
   assert.equal(router.routeContent(hlsItem).kind, 'hls');
   assert.equal(router.routeContent({ mediaType: 'youtube', title: 'YT', webUrl: `https://youtu.be/${videoId}` }).kind, 'youtube');
+  const ytm = router.routeContent({ mediaType: 'spotify', webUrl: `https://music.youtube.com/watch?v=${videoId}` });
+  assert.equal(ytm.kind, 'external');
+  assert.equal(ytm.item.webUrl, `https://music.youtube.com/watch?v=${videoId}`);
   const spotify = router.routeContent({ mediaType: 'spotify', webUrl: 'https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl', deepLink: 'untrusted:thing' });
   assert.equal(spotify.kind, 'external');
   assert.equal(spotify.item.deepLink, 'spotify:track:11dFghVXANMlKmJXsNCbNl');
-  const article = router.routeContent({ mediaType: 'article', webUrl: 'https://vnexpress.net/example', deepLink: 'untrusted:thing' });
-  assert.equal(article.kind, 'article');
-  assert.equal(article.item.deepLink, null);
-  assert.equal(router.capabilities(article).inApp, true);
+  for (const paperUrl of ['https://vnexpress.net/example', 'https://thanhnien.vn/tin-1.htm', 'https://tuoitre.vn/tt-2.htm']) {
+    const article = router.routeContent({ mediaType: 'article', webUrl: paperUrl, deepLink: 'untrusted:thing' });
+    assert.equal(article.kind, 'article');
+    assert.equal(article.item.deepLink, null);
+    assert.equal(router.capabilities(article).inApp, true);
+  }
   assert.equal(router.capabilities(router.routeContent(hlsItem)).canJoinRoom, true);
   assert.equal(router.capabilities(router.youtubeRoute(videoId)).canJoinRoom, false);
 });
@@ -203,9 +222,11 @@ const native = { View: 'View', Text: 'Text', Pressable: 'Pressable', AppState: a
   Animated: { View: 'AnimatedView', Value: class { constructor(value) { this.value = value; } interpolate() { return this.value; } }, timing: () => ({ start() {} }) },
 };
 
-test('Quick Blocks screen selects a piece, places it with a tap and resets the round', async () => {
+test('Quick Blocks screen selects a piece, triggers sound effects on move/reset, and resets the round', async () => {
+  const playedSounds = [];
   const { BlockPuzzleScreen } = load('src/game/BlockPuzzleScreen.tsx', {
     './blockPuzzle': blocks,
+    './soundEffects': { useGameSounds: muted => ({ play: kind => { if (!muted) playedSounds.push(kind); } }) },
     'react-native': { ...native, ScrollView: 'ScrollView', useWindowDimensions: () => ({ width: 393 }) },
   });
   let puzzle;
@@ -225,6 +246,7 @@ test('Quick Blocks screen selects a piece, places it with a tap and resets the r
     await act(async () => button('Hàng 1, cột 1').props.onPress());
     assert.equal(puzzle.board[0][0], 1);
     assert.equal(puzzle.score, 1);
+    assert.deepEqual(playedSounds, ['place']);
     const reset = tree.root.findAllByType('Pressable').find(node =>
       node.findAllByType('Text').some(text => text.props.children === 'Ván mới'));
     await act(async () => reset.props.onPress());
@@ -310,9 +332,9 @@ test('Topic explorer filters without accents and requests media only for the sel
     assert.equal(buttons.length, 2);
     await act(async () => buttons[1].props.onPress());
     assert.deepEqual(calls, ['xe-buyt-hcm']);
-    assert.ok(text('Tin tức · VnExpress RSS'));
+    assert.ok(text('Tin tức · VnExpress, Thanh Niên, Tuổi Trẻ'));
     assert.ok(text('Video · YouTube'));
-    assert.ok(text('Nhạc · Spotify'));
+    assert.ok(text('Nhạc · YouTube Music'));
     assert.ok(text('Nhạc gợi ý theo ngữ cảnh của chủ đề.'));
     await act(async () => explorer.back());
     assert.equal(tree.root.findByType('TextInput').props.value, 'xe buyt');
@@ -347,16 +369,20 @@ test('Browse UI opens event details then dispatches Watch now without typed link
   } finally { if (tree) await act(async () => tree.unmount()); }
 });
 
-test('Hub routes articles, fullscreen video, and the standalone game catalog', async () => {
+test('Hub routes articles via unified InAppBrowser, fullscreen video, Android back hierarchy, and exit confirmation', async () => {
   let webViewVisits = 0;
   let catalog;
   let back;
+  let exitCalls = 0;
   const opened = [];
   let windowSize = { width: 393, height: 780, fontScale: 1 };
   const nativeUi = { ...native, ScrollView: 'ScrollView', TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator',
     useWindowDimensions: () => windowSize,
     Keyboard: { dismiss() {} },
-    Alert: { alert() {} }, BackHandler: { addEventListener: (_event, handler) => { back = handler; return { remove() {} }; } } };
+    Alert: { alert() {} }, BackHandler: {
+      addEventListener: (_event, handler) => { back = handler; return { remove() {} }; },
+      exitApp: () => { exitCalls += 1; },
+    } };
   function WebViewProbe(props) {
     React.useEffect(() => { webViewVisits++; }, []);
     return React.createElement('Video', props);
@@ -368,18 +394,42 @@ test('Hub routes articles, fullscreen video, and the standalone game catalog', a
     './youtubeDocument': youtube,
     '../useInlineVideoStyle': load('src/useInlineVideoStyle.ts', { 'react-native': nativeUi }),
   });
-  const blockScreen = load('src/game/BlockPuzzleScreen.tsx', { 'react-native': nativeUi, './blockPuzzle': blocks });
+  const blockScreen = load('src/game/BlockPuzzleScreen.tsx', {
+    'react-native': nativeUi,
+    './blockPuzzle': blocks,
+    './soundEffects': { useGameSounds: () => ({ play() {} }) },
+  });
   const gameSection = load('src/game/GameSection.tsx', {
     'react-native': nativeUi, './blockPuzzle': blocks, './BlockPuzzleScreen': blockScreen,
     '../content/searchText': load('src/content/searchText.ts'),
   });
+  let playlistCalls = 0;
   const { HubApp } = load('src/content/HubApp.tsx', {
     'react-native': nativeUi, 'expo-status-bar': { StatusBar: 'StatusBar' },
+    '../api': {
+      fetchMusicPlaylist: async listId => {
+        playlistCalls += 1;
+        return {
+          id: listId,
+          title: 'Daily Top 100 Global',
+          webUrl: `https://music.youtube.com/playlist?list=${listId}`,
+          items: [
+            { id: `ytm-${videoId}`, mediaType: 'spotify', title: 'Top #1 Track', subtitle: 'Chart Star', durationSeconds: 185, imageUrl: '', webUrl: `https://music.youtube.com/watch?v=${videoId}`, badge: '#1', category: 'playlist_track', actionLabel: 'NGHE NHẠC' },
+            { id: 'ytm-aqz-KE-bpKQ', mediaType: 'spotify', title: 'Top #2 Track', subtitle: 'Runner Up', durationSeconds: 205, imageUrl: '', webUrl: 'https://music.youtube.com/watch?v=aqz-KE-bpKQ', badge: '#2', category: 'playlist_track', actionLabel: 'NGHE NHẠC' },
+          ],
+        };
+      },
+    },
     '../openMedia': { openMedia: async item => { opened.push(item); } },
     './router': router, './YouTubePlayer': player,
+    './InAppBrowser': { InAppBrowser: 'InAppBrowser' },
+    './ServiceLauncher': {
+      SERVICE_HOME_URLS: { article: 'https://vnexpress.net', youtube: 'https://m.youtube.com', spotify: 'https://music.youtube.com' },
+      SERVICE_APP_LINKS: { article: null, youtube: 'vnd.youtube://', spotify: null },
+    },
     '../game/GameSection': gameSection,
     './ArticleReader': load('src/content/ArticleReader.tsx', {
-      'react-native': nativeUi, 'react-native-webview': { WebView: 'ArticleWebView' }, './router': router,
+      'react-native': nativeUi,
     }),
   });
   let tree;
@@ -395,52 +445,74 @@ test('Hub routes articles, fullscreen video, and the standalone game catalog', a
     await act(async () => tab('Tin tức').props.onPress());
     assert.equal(catalog.destination, 'article');
     await act(async () => catalog.onOpen({
-      id: 'news-test', mediaType: 'article', title: 'Tin mới', description: 'Tóm tắt thử',
-      webUrl: 'https://vnexpress.net/tin-tuc-24h',
+      id: 'news-test', mediaType: 'article', title: 'Tin mới', subtitle: 'Thanh Niên', description: 'Tóm tắt thử',
+      webUrl: 'https://thanhnien.vn/tin-tuc-24h.htm',
     }));
-    assert.equal(tree.root.findAllByType('ArticleWebView').length, 0);
+    assert.equal(tree.root.findAllByType('InAppBrowser').length, 0);
     assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'Tóm tắt thử'));
     await act(async () => action('Đọc bài gốc').props.onPress());
-    const articlePage = () => tree.root.findByType('ArticleWebView');
-    assert.equal(articlePage().props.source.uri, 'https://vnexpress.net/tin-tuc-24h');
-    assert.equal(articlePage().props.onShouldStartLoadWithRequest({ url: 'https://video.vnexpress.net/example' }), true);
-    assert.equal(articlePage().props.onShouldStartLoadWithRequest({ url: 'https://vnexpress.net.evil.test' }), false);
-    await act(async () => articlePage().props.onHttpError());
-    assert.ok(action('Thử lại'));
-    await act(async () => action('Thử lại').props.onPress());
-    assert.ok(articlePage());
+    const unifiedBrowser = tree.root.findByType('InAppBrowser');
+    assert.equal(unifiedBrowser.props.service, 'article');
+    assert.equal(unifiedBrowser.props.url, 'https://thanhnien.vn/tin-tuc-24h.htm');
     await act(async () => assert.equal(back(), true));
+    assert.equal(tree.root.findAllByType('InAppBrowser').length, 0);
     assert.ok(action('Đọc bài gốc'));
     await act(async () => assert.equal(back(), true));
     assert.equal(catalog.destination, 'article');
     assert.equal(opened.length, 0);
     await act(async () => tab('Nhạc').props.onPress());
     assert.equal(catalog.destination, 'spotify');
-    await act(async () => catalog.onOpen({ id: 'track', mediaType: 'spotify', title: 'Track', imageUrl: '', webUrl: 'https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl' }));
+    await act(async () => catalog.onOpen({
+      id: 'ytm-pl-daily-global', mediaType: 'spotify', title: 'Daily Top 100 Global', subtitle: 'YouTube Music Charts',
+      imageUrl: '', webUrl: 'https://music.youtube.com/playlist?list=PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0',
+      badge: 'TOP 100', category: 'playlist',
+    }));
+    await act(async () => { await Promise.resolve(); });
+    assert.equal(playlistCalls, 1);
+    assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'Daily Top 100 Global'));
+    assert.equal(tree.root.findAllByType('MediaTile').length, 2);
+    assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'Danh sách nhạc tiếp theo'), false);
+    await act(async () => tree.root.findAllByType('MediaTile')[0].props.onOpen({
+      id: `ytm-${videoId}`, mediaType: 'spotify', title: 'Top #1 Track', imageUrl: '', webUrl: `https://music.youtube.com/watch?v=${videoId}`,
+    }));
     assert.equal(opened.length, 0, 'Music card opens an app-owned detail before handoff');
-    await act(async () => action('Mở trên Spotify ↗').props.onPress());
+    assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'Danh sách nhạc tiếp theo'), false);
+    assert.ok(tree.root.findByType('Video').props.source.html.includes(videoId), 'Music detail mounts embedded YouTube player');
+    await act(async () => action('Bài tiếp ›').props.onPress());
+    assert.ok(tree.root.findByType('Video').props.source.html.includes('aqz-KE-bpKQ'), 'Next button advances to #2 track');
+    await act(async () => action('‹ Bài trước').props.onPress());
+    assert.ok(tree.root.findByType('Video').props.source.html.includes(videoId), 'Previous button returns to #1 track');
+    await act(async () => {
+      tree.root.findByType('Video').props.onMessage({ nativeEvent: { data: JSON.stringify({ type: 'state', value: 0 }) } });
+    });
+    assert.ok(tree.root.findByType('Video').props.source.html.includes('aqz-KE-bpKQ'), 'Ended state auto-advances to next track');
+    await act(async () => action('Mở trên YouTube Music ↗').props.onPress());
     assert.equal(opened.length, 1);
-    await act(async () => back());
+    await act(async () => assert.equal(back(), true));
+    assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'Daily Top 100 Global'));
+    await act(async () => assert.equal(back(), true));
     assert.equal(catalog.destination, 'spotify');
     await act(async () => tab('Discover').props.onPress());
     await act(async () => catalog.onOpen({ mediaType: 'youtube', title: 'Sample', webUrl: 'https://youtu.be/' + videoId }));
+    const visitsBeforeRotation = webViewVisits;
     const initialSource = tree.root.findByType('Video').props.source;
     assert.ok(initialSource.html.includes(videoId));
-    await act(async () => action('Toàn màn hình').props.onPress());
-    assert.equal(tree.root.findByType(player.YouTubePlayer).props.expanded, true);
-    assert.equal(tabs().length, 0);
-    assert.ok(action('Thoát toàn màn hình'));
+    assert.equal(action('Toàn màn hình'), undefined, 'Custom non-working Fullscreen button is removed');
     windowSize = { width: 780, height: 393, fontScale: 1 };
     await act(async () => tree.update(app()));
-    assert.equal(tree.root.findByType(player.YouTubePlayer).props.expanded, true);
-    await act(async () => assert.equal(back(), true));
-    assert.equal(tab('Video').props.accessibilityState.selected, true);
-    assert.equal(tree.root.findByType(player.YouTubePlayer).props.expanded, false);
     assert.equal(tree.root.findByType('Video').props.source, initialSource);
-    assert.equal(webViewVisits, 1, 'Fullscreen and rotation must keep the same WebView mounted');
+    assert.equal(webViewVisits, visitsBeforeRotation, 'Rotation must keep the same WebView mounted');
+    // Video detail -> Video tab -> Discover -> exit toast -> exitApp
     await act(async () => assert.equal(back(), true));
     assert.equal(tree.root.findAllByType('Video').length, 0);
+    assert.equal(catalog.destination, 'youtube');
+    await act(async () => assert.equal(back(), true));
     assert.equal(catalog.destination, 'discover');
+    await act(async () => assert.equal(back(), true));
+    assert.ok(tree.root.findAllByType('Text').some(node => node.props.children === 'Nhấn quay lại lần nữa để thoát ứng dụng'));
+    assert.equal(exitCalls, 0);
+    await act(async () => assert.equal(back(), true));
+    assert.equal(exitCalls, 1);
 
     await act(async () => tab('Game').props.onPress());
     assert.equal(tab('Game').props.accessibilityState.selected, true);
@@ -539,4 +611,554 @@ test('Two personal player instances seek and play independently without room com
     assert.equal(players[0].currentTime, 10);
     assert.equal(players[0].playing, true);
   } finally { if (tree) await act(async () => tree.unmount()); }
+});
+
+function loadLocal(relative, mocks = {}, env = {}) {
+  const cache = new Map();
+  function resolveAndLoad(relPath) {
+    const filename = path.resolve(__dirname, '..', relPath);
+    if (relPath in mocks) return mocks[relPath];
+    if (cache.has(filename)) return cache.get(filename);
+    const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText;
+    const module = { exports: {} };
+    cache.set(filename, module.exports);
+    const dir = path.dirname(filename);
+    const mobileRoot = path.resolve(__dirname, '..');
+    const context = {
+      module,
+      exports: module.exports,
+      require: name => {
+        if (name in mocks) return mocks[name];
+        if (name.startsWith('.')) {
+          const target = path.resolve(dir, name);
+          for (const ext of ['', '.ts', '.tsx', '.js', '.cjs']) {
+            if (fs.existsSync(target + ext) && fs.statSync(target + ext).isFile()) {
+              const nextRel = path.relative(mobileRoot, target + ext).replace(/\\/g, '/');
+              return resolveAndLoad(nextRel);
+            }
+          }
+        }
+        return require(name);
+      },
+      console,
+      URL,
+      URLSearchParams,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      Date,
+      Math,
+      process: { env },
+      fetch: mocks.fetch,
+    };
+    vm.runInNewContext(output, context, { filename });
+    cache.set(filename, module.exports);
+    return module.exports;
+  }
+  return resolveAndLoad(relative);
+}
+
+const plain = value => JSON.parse(JSON.stringify(value));
+
+function fakeResponse(status, body, headers = {}) {
+  const normalized = new Map(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v)]));
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: name => normalized.get(String(name).toLowerCase()) ?? null },
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+    json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
+  };
+}
+
+test('Local XML and VnExpress RSS parser handles CDATA, entities, images and invalid links', () => {
+  const providers = loadLocal('src/local/providers.ts');
+  const rss = `<?xml version="1.0" encoding="UTF-8"?>
+    <!-- top comment -->
+    <rss version="2.0"><channel>
+      <item>
+        <title><![CDATA[Tin nóng &amp; mới &#39;2026&#39;]]></title>
+        <link>https://vnexpress.net/bai-viet-1.html</link>
+        <description><![CDATA[<a href="https://vnexpress.net"><img src="https://i1-vnexpress.vnecdn.net/photo.jpg" /></a>Tóm tắt &ldquo;hay&rdquo;]]></description>
+        <pubDate>Sat, 07 Nov 2026 10:00:00 +0700</pubDate>
+      </item>
+      <item>
+        <title>Unsafe link</title>
+        <link>javascript:alert(1)</link>
+      </item>
+    </channel></rss>`;
+  const entries = providers.parseVnExpressRss(rss, 10);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].card.title, "Tin nóng & mới '2026'");
+  assert.equal(entries[0].card.imageUrl, 'https://i1-vnexpress.vnecdn.net/photo.jpg');
+  assert.equal(entries[0].card.description, 'Tóm tắt “hay”');
+  assert.match(entries[0].card.id, /^news-[0-9a-f]{14}$/);
+  assert.equal(entries[0].card.id, providers.parseVnExpressRss(rss, 10)[0].card.id);
+  assert.throws(() => providers.parseVnExpressRss('<feed></feed>', 10));
+});
+
+test('Local YouTube duration parser and enricher match backend semantics', async () => {
+  const providers = loadLocal('src/local/providers.ts');
+  const { readLocalConfig } = loadLocal('src/local/config.ts');
+  assert.equal(providers.parseYoutubeDuration('PT3M'), 180);
+  assert.equal(providers.parseYoutubeDuration('PT1H2M3S'), 3723);
+  assert.equal(providers.parseYoutubeDuration('P1DT2H'), 93600);
+  for (const invalid of ['', 'PT0S', 'PT', 'invalid', '-5']) {
+    assert.equal(providers.parseYoutubeDuration(invalid), null);
+  }
+  const config = readLocalConfig({ youtubeApiKey: 'test-key' });
+  const card = {
+    id: `yt-${videoId}`, mediaType: 'youtube', title: 'Example', subtitle: '',
+    imageUrl: '', webUrl: `https://www.youtube.com/watch?v=${videoId}`, badge: 'YOUTUBE', actionLabel: 'XEM VIDEO',
+  };
+  await providers.enrichYoutube(config, async () => fakeResponse(429, {}), [card]);
+  assert.equal(card.durationSeconds, undefined);
+  for (const status of ['live', 'upcoming']) {
+    await providers.enrichYoutube(
+      config,
+      async () => fakeResponse(200, { items: [{ id: videoId, snippet: { liveBroadcastContent: status }, contentDetails: { duration: 'PT3M' } }] }),
+      [card],
+    );
+    assert.equal(card.durationSeconds, null);
+    assert.equal(card.isLive, status === 'live');
+  }
+});
+
+test('Local backend serves feed, accent-folded RSS search, provider search, and direct HTTPS URLs', async () => {
+  const { createLocalBackend } = loadLocal('src/local/backend.ts');
+  let rssCalls = 0;
+  const mockFetch = async url => {
+    const u = new URL(url);
+    if (u.hostname === 'vnexpress.net' && u.pathname.endsWith('.rss')) {
+      rssCalls += 1;
+      return fakeResponse(200, '<rss><channel><item><title>Đường phố Hà Nội</title><link>https://vnexpress.net/article</link></item></channel></rss>');
+    }
+    if (u.hostname === 'www.googleapis.com' && u.pathname.endsWith('/search')) {
+      assert.equal(u.searchParams.get('type'), 'video');
+      assert.equal(u.searchParams.get('videoEmbeddable'), 'true');
+      const q = u.searchParams.get('q');
+      const items = q === 'no match' ? [] : [{ id: { videoId }, snippet: { title: 'Example &amp; Video', channelTitle: 'Chan' } }];
+      return fakeResponse(200, { items });
+    }
+    if (u.hostname === 'www.googleapis.com' && u.pathname.endsWith('/videos')) {
+      return fakeResponse(200, { items: [{ id: videoId, contentDetails: { duration: 'PT3M' } }] });
+    }
+    if (u.hostname === 'accounts.spotify.com') {
+      return fakeResponse(200, { access_token: 'test-token' });
+    }
+    if (u.hostname === 'api.spotify.com') {
+      return fakeResponse(200, {
+        tracks: { items: [{ id: '11dFghVXANMlKmJXsNCbNl', name: 'Track', duration_ms: 180500, artists: [{ name: 'Artist' }] }] },
+        playlists: { items: [null, { id: '37i9dQZF1DXcBWIGoYBM5M', name: 'Playlist' }] },
+      });
+    }
+    return fakeResponse(404, {});
+  };
+
+  const defaultBackend = createLocalBackend({ fetch: mockFetch });
+  const feed1 = await defaultBackend.fetchFeed();
+  const feed2 = await defaultBackend.fetchFeed();
+  assert.equal(feed1.sections.length, 3);
+  assert.equal(feed1.demoMode, true);
+  assert.equal(feed1.sections[2].items[0].title, 'Đường phố Hà Nội');
+  assert.equal(rssCalls, 1);
+  assert.equal(feed2.generatedAt, feed1.generatedAt);
+
+  const newsMatch = await defaultBackend.searchMedia('article', 'duong ha noi');
+  assert.equal(newsMatch.scope, 'rss');
+  assert.equal(newsMatch.items[0].title, 'Đường phố Hà Nội');
+  const newsEmpty = await defaultBackend.searchMedia('article', 'đá bóng');
+  assert.deepEqual(plain(newsEmpty), { items: [], scope: 'rss' });
+  assert.equal(rssCalls, 2); // 1 for feed, 1 shared 100-item RSS snapshot for article searches
+
+  // Direct URL pasting works without API keys
+  const directYt = await defaultBackend.searchMedia('youtube', `https://youtu.be/${videoId}`);
+  assert.equal(directYt.scope, 'provider');
+  assert.equal(directYt.items[0].id, `yt-${videoId}`);
+  const directNews = await defaultBackend.searchMedia('article', 'https://vnexpress.net/tin-moi-123.html');
+  assert.equal(directNews.scope, 'provider');
+  assert.equal(directNews.items[0].webUrl, 'https://vnexpress.net/tin-moi-123.html');
+  const directSpotify = await defaultBackend.searchMedia('spotify', 'https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl');
+  assert.equal(directSpotify.scope, 'provider');
+  assert.equal(directSpotify.items[0].deepLink, 'spotify:track:11dFghVXANMlKmJXsNCbNl');
+
+  // With provider credentials
+  const keyedBackend = createLocalBackend({
+    config: { youtubeApiKey: 'yt-key', spotifyClientId: 'sp-id', spotifyClientSecret: 'sp-secret' },
+    fetch: mockFetch,
+  });
+  const ytSearch = await keyedBackend.searchMedia('youtube', '  Dota  2  ');
+  assert.equal(ytSearch.scope, 'provider');
+  assert.equal(ytSearch.items[0].title, 'Example & Video');
+  assert.equal(ytSearch.items[0].durationSeconds, 180);
+  const ytEmpty = await keyedBackend.searchMedia('youtube', 'no match');
+  assert.deepEqual(plain(ytEmpty), { items: [], scope: 'provider' });
+
+  const spSearch = await keyedBackend.searchMedia('spotify', 'V-Pop');
+  assert.equal(spSearch.scope, 'provider');
+  assert.equal(spSearch.items.length, 2);
+  assert.equal(spSearch.items[0].durationSeconds, 180.5);
+  assert.equal(spSearch.items[1].deepLink, 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M');
+
+  const failingBackend = createLocalBackend({
+    config: { youtubeApiKey: 'yt-key' },
+    fetch: async () => fakeResponse(429, {}),
+  });
+  const fallback = await failingBackend.searchMedia('youtube', 'viet nam');
+  assert.equal(fallback.scope, 'demo');
+  assert.deepEqual(plain(fallback.items.map(i => i.id)), ['yt-demo-1']);
+});
+
+test('Local topic catalog matches backend JSON verbatim and fetchTopicContent rejects unknown topics', async () => {
+  const backendTopics = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../backend/app/topic_catalog.json'), 'utf8'));
+  const { TOPIC_CATALOG } = loadLocal('src/local/topicCatalog.ts');
+  assert.deepEqual(plain(TOPIC_CATALOG), backendTopics);
+
+  const { createLocalBackend } = loadLocal('src/local/backend.ts');
+  const backend = createLocalBackend({
+    fetch: async () => fakeResponse(200, '<rss><channel><item><title>CKTG 2026</title><link>https://vnexpress.net/cktg</link></item></channel></rss>'),
+  });
+  const content = await backend.fetchTopicContent('worlds-2026');
+  assert.equal(content.sources.article.scope, 'rss');
+  assert.equal(content.sources.article.items[0].title, 'CKTG 2026');
+  assert.equal(content.sources.youtube.scope, 'demo');
+  assert.equal(content.sources.spotify.scope, 'demo');
+  await assert.rejects(() => backend.fetchTopicContent('unknown-topic'), /Unknown topic/);
+});
+
+test('LocalLatestService handles YouTube Atom sorting, stale fallback on 503, and Spotify 429 Retry-After', async () => {
+  const { LocalLatestService } = loadLocal('src/local/latest.ts');
+  const { readLocalConfig } = loadLocal('src/local/config.ts');
+  const atomXml = `
+    <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+      <entry>
+        <yt:videoId>${videoId}</yt:videoId>
+        <title>Older</title>
+        <author><name>Channel One</name></author>
+        <published>2026-11-06T06:00:00+00:00</published>
+        <media:group><media:title>Ignored media title</media:title></media:group>
+      </entry>
+      <entry>
+        <yt:videoId>aqz-KE-bpKQ</yt:videoId>
+        <title>Newer</title>
+        <published>2026-11-07T06:00:00+00:00</published>
+      </entry>
+    </feed>`;
+  const rssXml = `<rss><channel><item><title>News</title><link>https://vnexpress.net/article</link><pubDate>Sat, 07 Nov 2026 10:00:00 +0700</pubDate></item></channel></rss>`;
+
+  let failNews = false;
+  let nowMs = 1_700_000_000_000;
+  const service = new LocalLatestService(
+    readLocalConfig({ latestYoutubeChannels: 'UCvqRdlKsE5Q8mf8YXbdIJLw,UCabcdefghijklmnopqrstuv' }),
+    async url => (new URL(url).hostname === 'www.youtube.com' ? fakeResponse(200, atomXml) : failNews ? fakeResponse(503, '') : fakeResponse(200, rssXml)),
+    () => nowMs,
+  );
+  const first = await service.getLatest();
+  assert.equal(first.sources.article.items[0].publishedAt, '2026-11-07T03:00:00+00:00');
+  assert.equal(first.sources.spotify.status, 'ready');
+  assert.equal(first.sources.spotify.items[0].card.badge, 'YT MUSIC');
+  assert.equal(first.sources.youtube.status, 'ready');
+  assert.deepEqual(plain(first.sources.youtube.items.map(i => i.card.title)), ['Newer', 'Older']);
+
+  failNews = true;
+  const second = await service.refresh();
+  assert.equal(second.sources.article.status, 'stale');
+  assert.equal(second.sources.article.lastSuccessAt, first.sources.article.lastSuccessAt);
+  assert.deepEqual(second.sources.article.items, first.sources.article.items);
+
+  let albumCalls = 0;
+  let tokenCalls = 0;
+  const spService = new LocalLatestService(
+    readLocalConfig({
+      spotifyClientId: 'id', spotifyClientSecret: 'secret',
+      vnexpressRssUrl: '', latestYoutubeChannels: '', latestSpotifyArtists: '5dfZ5uSmzR7VQK0udbAVpf',
+    }),
+    async url => {
+      const u = new URL(url);
+      if (u.hostname === 'accounts.spotify.com') {
+        tokenCalls += 1;
+        return fakeResponse(200, { access_token: 'tok' });
+      }
+      albumCalls += 1;
+      if (albumCalls > 1) return fakeResponse(429, {}, { 'Retry-After': '600' });
+      return fakeResponse(200, {
+        items: [{ id: '1V77kA4O1MlAUwfyBONfp1', name: 'A release', release_date: '2026-11', artists: [{ name: 'An artist' }] }],
+      });
+    },
+    () => nowMs,
+  );
+  await spService.refresh();
+  await spService.refresh();
+  await spService.refresh();
+  assert.equal(spService.snapshot.sources.spotify.status, 'stale');
+  assert.equal(spService.snapshot.sources.spotify.items[0].publishedAt, '2026-11');
+  assert.equal(albumCalls, 2);
+  assert.equal(tokenCalls, 2);
+});
+
+test('src/api.ts switches cleanly between standalone local mode and remote backend mode', async () => {
+  let remoteUrls = [];
+  const localApi = loadLocal('src/api.ts', {
+    fetch: async url => {
+      remoteUrls.push(url);
+      return fakeResponse(200, {});
+    },
+  }, {});
+  assert.equal(localApi.isLocalBackendEnabled(), true);
+  assert.equal(localApi.isLocalBackendEnabled({ EXPO_PUBLIC_API_URL: 'http://192.168.1.25:8000' }), false);
+  assert.equal(localApi.isLocalBackendEnabled({ EXPO_PUBLIC_API_MODE: 'local', EXPO_PUBLIC_API_URL: 'http://192.168.1.25:8000' }), true);
+  assert.equal(localApi.isLocalBackendEnabled({ EXPO_PUBLIC_API_MODE: 'remote' }), false);
+  const catalog = await localApi.fetchTopicCatalog();
+  assert.equal(catalog.topics.length, 20);
+  assert.equal(remoteUrls.length, 0);
+
+  const remoteApi = loadLocal('src/api.ts', {
+    fetch: async url => {
+      remoteUrls.push(url);
+      return fakeResponse(200, { reviewedOn: '2026-11-07', topics: [] });
+    },
+  }, { EXPO_PUBLIC_API_URL: 'http://192.168.1.25:8000' });
+  assert.equal(remoteApi.isLocalBackendEnabled(), false);
+  await remoteApi.fetchTopicCatalog();
+  assert.deepEqual(plain(remoteUrls), ['http://192.168.1.25:8000/api/v1/topics']);
+});
+
+test('Preferences normalize Docker server URLs and persist openMode', () => {
+  assert.equal(preferences.DEFAULT_PREFERENCES.openMode, 'in_app');
+  assert.equal(preferences.normalizeServerUrl('192.168.1.25'), 'http://192.168.1.25:8000');
+  assert.equal(preferences.normalizeServerUrl('192.168.1.25:9000/'), 'http://192.168.1.25:9000');
+  assert.equal(preferences.normalizeServerUrl('https://limo.example.com/api'), 'https://limo.example.com');
+  assert.equal(preferences.normalizeServerUrl('ftp://invalid'), '');
+  const parsed = preferences.parsePreferences(JSON.stringify({
+    appearance: 'light',
+    language: 'en',
+    openMode: 'external',
+    serverUrl: '192.168.1.40',
+  }));
+  assert.equal(parsed.openMode, 'external');
+  assert.equal(parsed.serverUrl, 'http://192.168.1.40:8000');
+});
+
+test('Runtime Docker server override routes API calls and tests /health', async () => {
+  const seen = [];
+  const api = loadLocal('src/api.ts', {
+    fetch: async url => {
+      seen.push(url);
+      if (url.endsWith('/health')) return fakeResponse(200, { status: 'ok', service: 'Limo Play API' });
+      return fakeResponse(200, { reviewedOn: '2026-11-07', topics: [] });
+    },
+  }, { EXPO_PUBLIC_API_MODE: 'local' });
+
+  const check = await api.testServerConnection('192.168.1.55');
+  assert.equal(check.ok, true);
+  assert.equal(check.url, 'http://192.168.1.55:8000');
+  api.setRuntimeApiUrl('192.168.1.55');
+  assert.equal(api.isLocalBackendEnabled(), false);
+  await api.fetchTopicCatalog();
+  assert.deepEqual(plain(seen), [
+    'http://192.168.1.55:8000/health',
+    'http://192.168.1.55:8000/api/v1/topics',
+  ]);
+  api.setRuntimeApiUrl('');
+});
+
+test('InAppBrowser keeps persistent cookies/storage, respects dark-mode policy, and blocks external app-hijack schemes', async () => {
+  const { InAppBrowser, isAllowedBrowserUrl, youtubeThemeScript } = loadLocal('src/content/InAppBrowser.tsx', {
+    'react-native': { ...native, ActivityIndicator: 'ActivityIndicator', BackHandler: { addEventListener: () => ({ remove() {} }) } },
+    'react-native-webview': { WebView: 'BrowserWebView' },
+    '../openMedia': { openMedia: async () => {} },
+    '../ui/UiProvider': uiMock,
+  });
+  assert.equal(isAllowedBrowserUrl('https://m.youtube.com/watch?v=' + videoId), true);
+  assert.equal(isAllowedBrowserUrl('https://music.youtube.com/watch?v=' + videoId), true);
+  assert.equal(isAllowedBrowserUrl('https://vnexpress.net/tin-moi'), true);
+  assert.equal(isAllowedBrowserUrl('https://thanhnien.vn/thoi-su.htm'), true);
+  assert.equal(isAllowedBrowserUrl('https://tuoitre.vn/the-gioi.htm'), true);
+  assert.equal(isAllowedBrowserUrl('https://accounts.google.com/v3/signin/identifier'), true);
+  assert.equal(isAllowedBrowserUrl('https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b'), true);
+  assert.equal(isAllowedBrowserUrl('intent://open.spotify.com/#Intent;scheme=spotify;end'), false);
+  assert.equal(isAllowedBrowserUrl('spotify:track:0VjIjW4GlUZAMYd2vXMi3b'), false);
+  assert.equal(isAllowedBrowserUrl('http://vnexpress.net/insecure'), false);
+  assert.match(youtubeThemeScript(true), /400/);
+  assert.match(youtubeThemeScript(false), /80000/);
+
+  let tree;
+  try {
+    await act(async () => {
+      tree = renderer.create(React.createElement(InAppBrowser, {
+        service: 'article',
+        url: 'https://vnexpress.net',
+        title: 'VnExpress',
+        onBack() {},
+      }));
+    });
+    const newsWv = tree.root.findByType('BrowserWebView');
+    assert.equal(newsWv.props.sharedCookiesEnabled, true);
+    assert.equal(newsWv.props.thirdPartyCookiesEnabled, true);
+    assert.equal(newsWv.props.domStorageEnabled, true);
+    assert.equal(newsWv.props.forceDarkOn, false);
+    assert.equal(newsWv.props.injectedJavaScriptBeforeContentLoaded, undefined);
+    await act(async () => {
+      tree.update(React.createElement(InAppBrowser, {
+        service: 'youtube',
+        url: 'https://m.youtube.com',
+        title: 'YouTube',
+        onBack() {},
+      }));
+    });
+    const ytWv = tree.root.findByType('BrowserWebView');
+    assert.equal(ytWv.props.forceDarkOn, false);
+    assert.ok(typeof ytWv.props.injectedJavaScriptBeforeContentLoaded === 'string');
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
+});
+
+test('Zero-key local feed returns 30 Multi-Paper News, 3-Category YouTube, and YouTube Music Top 100 + New Releases (12h cache)', async () => {
+  const { createLocalBackend } = loadLocal('src/local/backend.ts');
+  const rssVne = Array.from({ length: 12 }, (_, i) =>
+    `<item><title>VNE ${i + 1}</title><link>https://vnexpress.net/tin-${i + 1}.html</link><pubDate>Tue, 02 Dec 2026 ${String(i).padStart(2, '0')}:10:00 +0700</pubDate></item>`).join('');
+  const rssTn = Array.from({ length: 12 }, (_, i) =>
+    `<item><title>TN ${i + 1}</title><link>https://thanhnien.vn/tin-${i + 1}.htm</link><pubDate>Tue, 02 Dec 2026 ${String(i).padStart(2, '0')}:20:00 +0700</pubDate></item>`).join('');
+  const rssTt = Array.from({ length: 12 }, (_, i) =>
+    `<item><title>TT ${i + 1}</title><link>https://tuoitre.vn/tin-${i + 1}.htm</link><pubDate>Tue, 02 Dec 2026 ${String(i).padStart(2, '0')}:30:00 +0700</pubDate><enclosure url="https://cdn.tuoitre.vn/t${i}.jpg" /></item>`).join('');
+  const makeAtom = (prefix, author) => Array.from({ length: 6 }, (_, i) => {
+    const vid = `${prefix}${String(i).padStart(8, '0')}`;
+    const day = String(i + 10).padStart(2, '0');
+    return `<entry><yt:videoId>${vid}</yt:videoId><title>${prefix} Video ${i + 1}</title><author><name>${author}</name></author><published>2026-11-${day}T06:00:00+00:00</published></entry>`;
+  }).join('');
+  const ytBrowsePayload = {
+    contents: {
+      items: Array.from({ length: 8 }, (_, i) => ({
+        musicTwoRowItemRenderer: {
+          title: { runs: [{ text: `New Release ${i + 1}` }] },
+          subtitle: { runs: [{ text: `Artist ${i + 1}` }] },
+          navigationEndpoint: { watchEndpoint: { videoId: `Rel${String(i).padStart(8, '0')}` } },
+        },
+      })),
+    },
+  };
+  const ytPlaylistPayload = {
+    contents: {
+      items: Array.from({ length: 105 }, (_, i) => ({
+        musicResponsiveListItemRenderer: {
+          flexColumns: [
+            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: `Chart Track ${i + 1}` }] } } },
+            { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: `Chart Artist ${i + 1}` }] } } },
+          ],
+          fixedColumns: [
+            { musicResponsiveListItemFixedColumnRenderer: { text: { runs: [{ text: `3:${String(i % 60).padStart(2, '0')}` }] } } },
+          ],
+          playlistItemData: { videoId: `Plk${String(i).padStart(8, '0')}` },
+        },
+      })),
+    },
+  };
+  let nowMs = 1_700_000_000_000;
+  let musicBrowseCalls = 0;
+  const backend = createLocalBackend({
+    now: () => nowMs,
+    fetch: async (url, init) => {
+      const u = new URL(url);
+      if (u.hostname === 'vnexpress.net') {
+        if (!u.pathname.endsWith('.rss')) return fakeResponse(200, '<h2><a href="/top-vne.html">Top VnExpress Lead</a></h2>');
+        return fakeResponse(200, `<rss><channel>${rssVne}</channel></rss>`);
+      }
+      if (u.hostname === 'thanhnien.vn') {
+        if (!u.pathname.endsWith('.rss')) return fakeResponse(200, '<h2><a href="/top-tn.htm">Top Thanh Nien Lead</a></h2>');
+        return fakeResponse(200, `<rss><channel>${rssTn}</channel></rss>`);
+      }
+      if (u.hostname === 'tuoitre.vn') {
+        if (!u.pathname.endsWith('.rss')) return fakeResponse(200, '<h2><a href="/top-tt.htm">Top Tuoi Tre Lead</a></h2>');
+        return fakeResponse(200, `<rss><channel>${rssTt}</channel></rss>`);
+      }
+      if (u.hostname === 'music.youtube.com' && u.pathname.startsWith('/youtubei/v1/browse')) {
+        musicBrowseCalls += 1;
+        const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+        if (String(parsedBody.browseId ?? '').startsWith('VLPL')) {
+          return fakeResponse(200, ytPlaylistPayload);
+        }
+        return fakeResponse(200, ytBrowsePayload);
+      }
+      if (u.hostname === 'www.youtube.com') {
+        if (u.searchParams.get('playlist_id')) {
+          return fakeResponse(200, '<feed><entry><media:thumbnail url="https://i1.ytimg.com/vi/abc12345678/hqdefault.jpg"/></entry></feed>');
+        }
+        const cid = u.searchParams.get('channel_id') ?? '';
+        const body = ['UCvqRdlKsE5Q8mf8YXbdIJLw', 'UCpnQwjzvDm1MOMtZV2zkVpA', 'UCA1d3HFGFUmkKr2JIUA5Vlw'].includes(cid)
+          ? makeAtom('Esp', 'LoL Esports')
+          : ['UC9xeuekJd88ku9LDcmGdUOA', 'UCbxWTKqVmD_AMeOIcKFhQ3Q', 'UCbdlxg0t8O7WGPrFsVcz6Gg'].includes(cid)
+            ? makeAtom('Spt', 'Kplus Sports')
+            : makeAtom('Vid', 'VTV24');
+        return fakeResponse(200, `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">${body}</feed>`);
+      }
+      return fakeResponse(404, '');
+    },
+  });
+  const feed = await backend.fetchFeed();
+  assert.equal(feed.refreshIntervalSeconds, 300);
+  const byType = Object.fromEntries(feed.sections.map(s => [s.mediaType, s.items]));
+  assert.equal(byType.article.length, 30);
+  assert.equal(byType.article[0].badge, 'TOP · VNEXPRESS');
+  assert.equal(byType.article[1].badge, 'TOP · THANH NIÊN');
+  assert.equal(byType.article[2].badge, 'TOP · TUỔI TRẺ');
+  assert.equal(byType.youtube.length, 18);
+  assert.deepEqual(Array.from(new Set(byType.youtube.map(i => i.category))).sort(), ['esports', 'news', 'sports']);
+  assert.equal(byType.spotify[0].badge, 'TOP 100');
+  assert.equal(byType.spotify[0].title, 'Daily Top 100 Global');
+  assert.equal(byType.spotify[1].title, 'Daily Top 100 Vietnam');
+  assert.equal(byType.spotify[2].badge, 'NEW RELEASE');
+  assert.equal(musicBrowseCalls, 1);
+  const playlist = await backend.fetchMusicPlaylist('PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0');
+  assert.equal(playlist.items.length, 100);
+  assert.equal(playlist.items[0].badge, '#1');
+  assert.equal(playlist.items[99].badge, '#100');
+  assert.equal(musicBrowseCalls, 2);
+  // After 6 minutes, 5-minute feed resets, but 12-hour YouTube Music cache is still reused.
+  nowMs += 360_000;
+  await backend.fetchFeed();
+  await backend.fetchMusicPlaylist('PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0');
+  assert.equal(musicBrowseCalls, 2);
+});
+
+test('SettingsScreen uses default Docker placeholder 192.168.1.25:8000 when input is left blank', async () => {
+  const tested = [];
+  const saved = [];
+  const nativeUi = { ...native, ScrollView: 'ScrollView', TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', Modal: 'Modal' };
+  const { SettingsScreen } = load('src/ui/SettingsScreen.tsx', {
+    'react-native': nativeUi,
+    '../api': {
+      testServerConnection: async url => {
+        tested.push(url);
+        return { ok: true, url: 'http://192.168.1.25:8000', service: 'Limo Play API' };
+      },
+    },
+    './preferences': load('src/ui/preferences.ts', { '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} } }),
+    './UiProvider': {
+      useUi: () => ({
+        ...uiMock.useUi(),
+        appearance: 'dark',
+        setAppearance() {},
+        setLanguage() {},
+        setServerUrl: url => { saved.push(url); },
+        persistenceError: null,
+      }),
+    },
+  });
+  let tree;
+  try {
+    await act(async () => { tree = renderer.create(React.createElement(SettingsScreen, { onBack() {} })); });
+    const buttonByText = label => tree.root.findAllByType('Pressable').find(n =>
+      n.findAllByType('Text').some(t => t.props.children === label));
+    await act(async () => buttonByText('Kiểm tra').props.onPress());
+    assert.deepEqual(tested, ['192.168.1.25:8000']);
+    await act(async () => buttonByText('Lưu & Kết nối').props.onPress());
+    assert.deepEqual(saved, ['http://192.168.1.25:8000']);
+  } finally {
+    if (tree) await act(async () => tree.unmount());
+  }
 });

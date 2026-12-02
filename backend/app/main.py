@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .feed import FeedService
 from .latest import LatestFeed, LatestService
-from .models import FeedResponse, HealthResponse, MediaType, SearchResponse
+from .models import FeedResponse, HealthResponse, MediaType, MusicPlaylistResponse, SearchResponse
 from .search import SearchService
 from .settings import get_settings
 from .topics import TopicCatalog, TopicContent, catalog, topics_by_id
@@ -21,13 +21,15 @@ latest_service = LatestService(settings)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    worker = asyncio.create_task(latest_service.run())
+    latest_worker = asyncio.create_task(latest_service.run())
+    reset_worker = asyncio.create_task(feed_service.run_periodic_reset(search_service.clear))
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in (latest_worker, reset_worker):
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 app = FastAPI(
     title=settings.app_name,
@@ -72,6 +74,14 @@ async def search(
     if len(query) < 2:
         raise HTTPException(status_code=422, detail="Enter at least two characters.")
     return await search_service.search(category, query)
+
+
+@app.get("/api/v1/music/playlist/{playlist_id}", response_model=MusicPlaylistResponse)
+async def music_playlist(playlist_id: str) -> MusicPlaylistResponse:
+    res = await feed_service.get_music_playlist(playlist_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Unknown music playlist.")
+    return res
 
 
 @app.get("/api/v1/topics", response_model=TopicCatalog)

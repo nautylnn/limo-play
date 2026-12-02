@@ -85,9 +85,11 @@ def test_news_ignores_accents_and_reuses_rss_snapshot(api, monkeypatch):
     upstream(monkeypatch, handler)
     response = api.get("/api/v1/search", params={"category": "article", "q": "duong ha noi"})
     assert response.json()["items"][0]["title"] == "Đường phố Hà Nội"
+    calls_after_first = len(calls)
+    assert calls_after_first >= 1
     empty = api.get("/api/v1/search", params={"category": "article", "q": "đá bóng"})
     assert empty.json() == {"items": [], "scope": "rss"}
-    assert len(calls) == 1
+    assert len(calls) == calls_after_first
 
 
 def test_provider_failure_is_labelled_and_only_matches_own_category(api, monkeypatch):

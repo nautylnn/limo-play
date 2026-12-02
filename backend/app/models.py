@@ -28,6 +28,7 @@ class MediaCard(CamelModel):
     deep_link: str | None = None
     web_url: str
     badge: str
+    category: str | None = None
     action_label: str
 
 
@@ -42,12 +43,20 @@ class FeedSection(CamelModel):
 class FeedResponse(CamelModel):
     generated_at: datetime
     demo_mode: bool
+    refresh_interval_seconds: int = 300
     sections: list[FeedSection]
 
 
 class SearchResponse(CamelModel):
     items: list[MediaCard]
     scope: Literal["provider", "rss", "demo"]
+
+
+class MusicPlaylistResponse(CamelModel):
+    id: str
+    title: str
+    web_url: str
+    items: list[MediaCard]
 
 
 class HealthResponse(CamelModel):
