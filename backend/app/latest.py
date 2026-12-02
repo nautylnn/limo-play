@@ -10,7 +10,14 @@ from typing import Literal
 import httpx
 
 from .models import CamelModel, MediaCard, MediaType
-from .providers import enrich_youtube, fetch_spotify_token, parse_vnexpress
+from .providers import (
+    RSS_HEADERS,
+    _youtube_atom_cards,
+    enrich_youtube,
+    enrich_youtube_watch_durations,
+    fetch_spotify_token,
+    parse_vnexpress,
+)
 from .settings import Settings
 
 LOG = logging.getLogger(__name__)
@@ -60,28 +67,16 @@ def _atom_date(value: str | None) -> str | None:
     return None
 
 
-def parse_youtube_atom(content: bytes) -> list[LatestItem]:
+def parse_youtube_atom(content: bytes, *, media_type: MediaType = MediaType.YOUTUBE) -> list[LatestItem]:
     root = ET.fromstring(content)
     if root.tag != ATOM + "feed":
         raise ValueError("Unexpected YouTube Atom document")
-    items = []
-    for entry in root.findall(ATOM + "entry"):
-        video_id = entry.findtext(YT + "videoId") or ""
-        title = entry.findtext(ATOM + "title")
-        if not title or not re.fullmatch(r"[\w-]{11}", video_id, re.ASCII):
-            continue
-        items.append(LatestItem(
-            card=MediaCard(
-                id=f"yt-{video_id}", media_type=MediaType.YOUTUBE, title=title,
-                subtitle=entry.findtext(f"{ATOM}author/{ATOM}name") or "YouTube",
-                image_url=f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
-                deep_link=f"vnd.youtube://watch?v={video_id}",
-                web_url=f"https://www.youtube.com/watch?v={video_id}",
-                badge="YOUTUBE", action_label="XEM VIDEO",
-            ),
-            published_at=_atom_date(entry.findtext(ATOM + "published")),
-        ))
-    return items
+    skip_shorts = media_type == MediaType.SPOTIFY
+    cards_with_published = _youtube_atom_cards(content, media_type=media_type, skip_shorts=skip_shorts)
+    return [
+        LatestItem(card=card, published_at=_atom_date(published))
+        for published, card in cards_with_published
+    ]
 
 
 def parse_spotify_releases(payload: dict) -> list[LatestItem]:
@@ -116,13 +111,20 @@ class LatestService:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.channels = _ids(settings.latest_youtube_channels, r"UC[A-Za-z0-9_-]{22}")
-        self.artists = _ids(settings.latest_spotify_artists, r"[A-Za-z0-9]{22}")
-        if not (settings.spotify_client_id and settings.spotify_client_secret):
-            self.artists = ()
+        self.use_spotify_api = bool(settings.spotify_client_id and settings.spotify_client_secret)
+        self.artists = _ids(settings.latest_spotify_artists, r"[A-Za-z0-9]{22}") if self.use_spotify_api else ()
+        self.music_channels = _ids(settings.latest_youtube_music_channels, r"UC[A-Za-z0-9_-]{22}")
+        article_targets = (
+            tuple(dict.fromkeys(part.strip() for part in settings.news_rss_urls.split(",") if part.strip()))
+            if settings.vnexpress_rss_url
+            else ()
+        )
+        if settings.vnexpress_rss_url and settings.vnexpress_rss_url not in article_targets:
+            article_targets = (settings.vnexpress_rss_url,) + article_targets
         self.targets = {
-            MediaType.ARTICLE: (settings.vnexpress_rss_url,) if settings.vnexpress_rss_url else (),
+            MediaType.ARTICLE: article_targets,
             MediaType.YOUTUBE: self.channels,
-            MediaType.SPOTIFY: self.artists,
+            MediaType.SPOTIFY: self.artists if self.use_spotify_api else self.music_channels,
         }
         self._cache: dict[tuple[MediaType, str], tuple[datetime, list[LatestItem]]] = {}
         self._spotify_retry_at = 0.0
@@ -153,7 +155,7 @@ class LatestService:
             return LatestSource(status="disabled")
 
         successes = 0
-        if kind == MediaType.SPOTIFY:
+        if kind == MediaType.SPOTIFY and self.use_spotify_api:
             if time.monotonic() >= self._spotify_retry_at:
                 try:
                     token = await fetch_spotify_token(client, self.settings)
@@ -181,7 +183,7 @@ class LatestService:
     async def _target(self, client: httpx.AsyncClient, kind: MediaType, target: str, token: str = "") -> bool:
         try:
             if kind == MediaType.ARTICLE:
-                response = await client.get(target)
+                response = await client.get(target, headers=RSS_HEADERS)
                 response.raise_for_status()
                 items = [
                     LatestItem(card=card, published_at=_rss_date(published))
@@ -192,6 +194,11 @@ class LatestService:
                 response.raise_for_status()
                 items = parse_youtube_atom(response.content)
                 await enrich_youtube(client, self.settings, [item.card for item in items])
+            elif not self.use_spotify_api:
+                response = await client.get("https://www.youtube.com/feeds/videos.xml", params={"channel_id": target})
+                response.raise_for_status()
+                items = parse_youtube_atom(response.content, media_type=MediaType.SPOTIFY)[:10]
+                await enrich_youtube_watch_durations(client, [item.card for item in items])
             else:
                 response = await client.get(
                     f"https://api.spotify.com/v1/artists/{target}/albums",

@@ -7,6 +7,12 @@
     "icon": "./assets/icon.png",
     "scheme": "limoplay",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#18191a",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#18191a"
+    },
     "plugins": [
       ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }],
       "expo-web-browser",
@@ -24,13 +30,19 @@
     "android": {
       "package": "vn.limoplay.entertainment",
       "versionCode": 1,
+      "backgroundColor": "#18191a",
+      "splash": {
+        "image": "./assets/splash-icon.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#18191a"
+      },
       "adaptiveIcon": {
-        "backgroundColor": "#071218",
+        "backgroundColor": "#18191a",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": true
+      "predictiveBackGestureEnabled": false
     },
     "web": {
       "favicon": "./assets/favicon.png"

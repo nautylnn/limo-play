@@ -12,6 +12,7 @@ export interface MediaCard {
   deepLink?: string | null;
   webUrl: string;
   badge: string;
+  category?: string | null;
   actionLabel: string;
 }
 
@@ -26,12 +27,20 @@ export interface FeedSection {
 export interface FeedResponse {
   generatedAt: string;
   demoMode: boolean;
+  refreshIntervalSeconds?: number;
   sections: FeedSection[];
 }
 
 export interface SearchResponse {
   items: MediaCard[];
   scope: 'provider' | 'rss' | 'demo';
+}
+
+export interface MusicPlaylistResponse {
+  id: string;
+  title: string;
+  webUrl: string;
+  items: MediaCard[];
 }
 
 export interface Topic {

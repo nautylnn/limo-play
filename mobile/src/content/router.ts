@@ -34,10 +34,26 @@ export function youtubeRoute(input: string, title = 'YouTube video'): ContentRou
   return { kind: 'youtube', videoId, title };
 }
 
+const NEWS_HOST_SUFFIXES = ['vnexpress.net', 'thanhnien.vn', 'tuoitre.vn'] as const;
+
+export function newsArticleUrl(input: string): string | null {
+  try {
+    const url = new URL(input);
+    const host = url.hostname.toLowerCase();
+    const trustedHost = NEWS_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+    return url.protocol === 'https:' && trustedHost && !url.username && !url.password && !url.port
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function vnexpressUrl(input: string): string | null {
   try {
     const url = new URL(input);
-    const trustedHost = url.hostname === 'vnexpress.net' || url.hostname.endsWith('.vnexpress.net');
+    const host = url.hostname.toLowerCase();
+    const trustedHost = host === 'vnexpress.net' || host.endsWith('.vnexpress.net');
     return url.protocol === 'https:' && trustedHost && !url.username && !url.password && !url.port
       ? url.toString()
       : null;
@@ -50,7 +66,7 @@ export function routeContent(item: StreamItem | MediaCard): ContentRoute {
   if ('mediaType' in item) {
     if (item.mediaType === 'youtube') return youtubeRoute(item.webUrl, item.title);
     if (item.mediaType === 'article') {
-      const webUrl = vnexpressUrl(item.webUrl);
+      const webUrl = newsArticleUrl(item.webUrl);
       if (!webUrl) throw new Error('This news source is not supported.');
       return { kind: 'article', item: { ...item, deepLink: null, webUrl } };
     }
@@ -58,10 +74,15 @@ export function routeContent(item: StreamItem | MediaCard): ContentRoute {
     const url = new URL(item.webUrl);
     if (url.protocol !== 'https:') throw new Error('Only HTTPS provider links are supported.');
     if (url.username || url.password || url.port) throw new Error('Invalid provider address.');
-    if (url.hostname !== 'open.spotify.com') throw new Error('Invalid Spotify link.');
-    const spotifyPath = url.pathname.match(/\/(track|playlist|album|artist)\/([a-zA-Z0-9]{22})\/?$/);
-    const deepLink = spotifyPath ? `spotify:${spotifyPath[1]}:${spotifyPath[2]}` : null;
-    return { kind: 'external', item: { ...item, deepLink, webUrl: url.toString() } };
+    if (url.hostname === 'open.spotify.com') {
+      const spotifyPath = url.pathname.match(/\/(track|playlist|album|artist)\/([a-zA-Z0-9]{22})\/?$/);
+      const deepLink = spotifyPath ? `spotify:${spotifyPath[1]}:${spotifyPath[2]}` : null;
+      return { kind: 'external', item: { ...item, deepLink, webUrl: url.toString() } };
+    }
+    if (YOUTUBE_HOSTS.has(url.hostname) || url.hostname === 'youtu.be') {
+      return { kind: 'external', item: { ...item, deepLink: url.toString(), webUrl: url.toString() } };
+    }
+    throw new Error('Invalid music provider link.');
   }
   if (!item.ready) throw new Error('This demo asset is missing on the backend.');
   return { kind: 'hls', item };

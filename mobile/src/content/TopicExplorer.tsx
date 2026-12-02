@@ -57,9 +57,9 @@ export function useTopicExplorer() {
 }
 
 const sources: ReadonlyArray<{ kind: MediaType; label: string }> = [
-  { kind: 'article', label: 'Tin tức · VnExpress RSS' },
+  { kind: 'article', label: 'Tin tức · VnExpress, Thanh Niên, Tuổi Trẻ' },
   { kind: 'youtube', label: 'Video · YouTube' },
-  { kind: 'spotify', label: 'Nhạc · Spotify' },
+  { kind: 'spotify', label: 'Nhạc · YouTube Music' },
 ];
 const scopeLabel = { provider: 'Kết quả từ API', rss: 'Bài gần đây từ RSS', demo: 'Dữ liệu mẫu' };
 
@@ -109,7 +109,7 @@ export function TopicExplorer({ onScroll, explorer, renderCard, openProvider }: 
       {sources.map(({ kind, label }) => {
         const result = content.status === 'ready' ? content.data.sources[kind] : null;
         return <View key={kind} style={styles.group}>
-          <Text accessibilityRole="header" style={styles.section}>{t(label, { article: 'News · VnExpress RSS', youtube: 'Video · YouTube', spotify: 'Music · Spotify' }[kind])}</Text>
+          <Text accessibilityRole="header" style={styles.section}>{t(label, { article: 'News · VnExpress, Thanh Niên, Tuổi Trẻ', youtube: 'Video · YouTube', spotify: 'Music · YouTube Music' }[kind])}</Text>
           {kind === 'spotify' && topic.musicContext &&
             <Text style={styles.muted}>{t('Nhạc gợi ý theo ngữ cảnh của chủ đề.', 'Music suggestions relate to the topic context.')}</Text>}
           {result && <>
@@ -123,7 +123,7 @@ export function TopicExplorer({ onScroll, explorer, renderCard, openProvider }: 
           {kind !== 'article' && (!result || result.scope !== 'provider' || !result.items.length) &&
             <Pressable accessibilityRole="link" style={styles.link}
               onPress={() => { void openProvider(kind, topic.queries[kind]); }}>
-              <Text style={styles.linkText}>{t('Tìm trên', 'Search on')} {kind === 'youtube' ? 'YouTube' : 'Spotify'} ↗</Text>
+              <Text style={styles.linkText}>{t('Tìm trên', 'Search on')} {kind === 'youtube' ? 'YouTube' : 'YouTube Music'} ↗</Text>
             </Pressable>}
         </View>;
       })}

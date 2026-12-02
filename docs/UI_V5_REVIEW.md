@@ -68,3 +68,11 @@ Calculated sRGB contrast for the native green text is approximately 5.31:1 on wh
 - PDF: HCMUT template class/logo preserved, revised schema/flows/mockups/traceability, pending user research and physical acceptance stated explicitly.
 
 Record the actual phone/OS/Expo version, steps, expected/actual result and screenshot for each manual issue before submitting. No primary interview responses, performance measurements or 500-user capacity test are claimed.
+
+## Current Release Update (Docker + In-App Browser + APK)
+
+- **Figma UI alignment:** Full alignment across Discover, Settings, News/Music/Video lists, card duration badges, dashed retry states, and pill-free bottom navigation.
+- **Zero-key Docker backend + 5-minute reset:** `docker compose up --build` serves Top 10 VnExpress News, Top 10 YouTube News (live VTV24, Thanh Niên, Tuổi Trẻ Atom feeds), and Top 10 Popular Spotify items with automatic 5-minute cache reset, alongside runtime **Docker Server** IP configuration in Settings.
+- **In-App Browser & OS Launcher:** Persistent-cookie embedded WebView browser (default for VnExpress, YouTube, Spotify) with Settings/Discover/below-Top-10 open-mode switching between in-app browser and installed phone apps.
+- **Dark splash & loading screen:** Branded `#18191a` + `#c6f36c` app icons, splash screen, and initial loading state.
+- **Updated automated baseline:** 31 backend tests (`pytest tests -q`), 29 mobile tests (`npm.cmd test`), clean `tsc --noEmit`, `expo export --platform android`, and signed release APK build (`mobile/android/app/build/outputs/apk/release/app-release.apk`). See [README.md](../README.md) for setup and test steps.

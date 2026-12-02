@@ -15,9 +15,9 @@ const STATUS: Record<LatestSource['status'], string> = {
   disabled: 'Nguồn chưa được cấu hình trên backend',
 };
 const SOURCES: ReadonlyArray<{ kind: MediaType; label: string }> = [
-  { kind: 'article', label: 'Tin tức · VnExpress' },
+  { kind: 'article', label: 'Tin tức · VnExpress, Thanh Niên, Tuổi Trẻ' },
   { kind: 'youtube', label: 'Video · Kênh YouTube theo dõi' },
-  { kind: 'spotify', label: 'Nhạc · Phát hành của nghệ sĩ theo dõi' },
+  { kind: 'spotify', label: 'Nhạc · YouTube Music phổ biến' },
 ];
 
 function publishedLabel(value: string | null, language: string) {
@@ -90,7 +90,7 @@ export function LatestScreen({ onScroll, onBack, renderCard }: Props) {
     {feed && SOURCES.map(({ kind, label }) => {
       const source = feed.sources[kind];
       return <View key={kind} style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{t(label, { article: 'News · VnExpress', youtube: 'Video · Followed YouTube channels', spotify: 'Music · Followed artist releases' }[kind])}</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{t(label, { article: 'News · VnExpress, Thanh Niên, Tuổi Trẻ', youtube: 'Video · Followed YouTube channels', spotify: 'Music · Popular YouTube Music' }[kind])}</Text>
         <Text style={styles.muted}>
           {t(STATUS[source.status], { pending: 'First sync pending', ready: 'Synced', partial: 'Some sources could not refresh', stale: 'Showing previous data', error: 'Could not load source', disabled: 'Source not configured on backend' }[source.status])}
           {source.lastSuccessAt ? ` · ${t('Lần thành công gần nhất', 'Last success')} ${publishedLabel(source.lastSuccessAt, language)}` : ''}

@@ -62,7 +62,8 @@ def test_latest_endpoint_keeps_previous_source_data_when_one_provider_fails(monk
     assert result.json()["checkedAt"]
     sources = result.json()["sources"]
     assert sources["article"]["status"] == "stale"
-    assert sources["spotify"]["status"] == "disabled"
+    assert sources["spotify"]["status"] == "ready"
+    assert sources["spotify"]["items"][0]["card"]["badge"] == "NEW RELEASE"
     assert sources["youtube"]["status"] == "ready"
     assert [item["card"]["title"] for item in sources["youtube"]["items"]] == ["Newer", "Older"]
 

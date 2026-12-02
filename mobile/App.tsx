@@ -1,8 +1,21 @@
 import { MediaTile } from './src/content/MediaTile';
 import { matchesBudget, TimeBudget } from './src/content/duration';
+import { ServiceCategoryFooter, ServiceLauncherDock } from './src/content/ServiceLauncher';
 import { UiProvider, usePaletteStyles, useUi } from './src/ui/UiProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Keyboard,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { openBrowserAsync } from 'expo-web-browser';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { fetchFeed } from './src/api';
@@ -15,16 +28,16 @@ import { useCategorySearch } from './src/content/useCategorySearch';
 import type { MediaCard, MediaType } from './src/types';
 
 const category: Record<MediaType, { title: string; source: string; action: string; icon: string }> = {
-  article: { title: 'Tin tức', source: 'VnExpress', action: 'Đọc tin', icon: '▤' },
-  spotify: { title: 'Nhạc', source: 'Spotify', action: 'Mở Spotify', icon: '♫' },
+  article: { title: 'Tin tức', source: 'Báo điện tử', action: 'Đọc tin', icon: '▤' },
+  spotify: { title: 'Nhạc', source: 'YouTube Music', action: 'Mở YT Music', icon: '♫' },
   youtube: { title: 'Video', source: 'YouTube', action: 'Xem video', icon: '▷' },
 };
 
 const mediaTypes: MediaType[] = ['article', 'spotify', 'youtube'];
 const searchHints: Record<MediaType, string> = {
-  article: 'Chủ đề hoặc tiêu đề bài báo',
-  spotify: 'Tên bài hát, nghệ sĩ hoặc playlist',
-  youtube: 'Tên video hoặc tên kênh',
+  article: 'Chủ đề hoặc tiêu đề VnExpress, Thanh Niên, Tuổi Trẻ',
+  spotify: 'Tên bài hát, nghệ sĩ hoặc MV trên YouTube Music',
+  youtube: 'Tên video hoặc tên kênh YouTube',
 };
 
 const searchScope = {
@@ -38,7 +51,7 @@ async function openProviderSearch(kind: 'youtube' | 'spotify', query: string) {
   const keyword = encodeURIComponent(query.trim().replace(/\s+/g, ' '));
   const url = kind === 'youtube'
     ? `https://www.youtube.com/results?search_query=${keyword}`
-    : `https://open.spotify.com/search/${keyword}`;
+    : `https://music.youtube.com/search?q=${keyword}`;
   try {
     await openBrowserAsync(url);
   } catch {
@@ -48,10 +61,49 @@ async function openProviderSearch(kind: 'youtube' | 'spotify', query: string) {
 
 type OpenContent = (item: MediaCard) => Promise<void>;
 
+type VideoCategoryFilter = 'all' | 'news' | 'esports' | 'sports';
+type NewsSourceFilter = 'all' | 'vnexpress' | 'thanhnien' | 'tuoitre';
+
+function buildWebsiteSearchUrl(kind: MediaType, query: string, newsSource: NewsSourceFilter = 'all'): { url: string; title: string } {
+  const trimmed = query.trim().replace(/\s+/g, ' ');
+  if (/^https:\/\//i.test(trimmed)) {
+    return { url: trimmed, title: trimmed };
+  }
+  const keyword = encodeURIComponent(trimmed);
+  if (kind === 'youtube') {
+    return { url: `https://m.youtube.com/results?search_query=${keyword}`, title: `YouTube: ${trimmed}` };
+  }
+  if (kind === 'spotify') {
+    return { url: `https://music.youtube.com/search?q=${keyword}`, title: `YouTube Music: ${trimmed}` };
+  }
+  if (newsSource === 'thanhnien') {
+    return { url: `https://thanhnien.vn/tim-kiem.htm?keywords=${keyword}`, title: `Thanh Niên: ${trimmed}` };
+  }
+  if (newsSource === 'tuoitre') {
+    return { url: `https://tuoitre.vn/tim-kiem.htm?keywords=${keyword}`, title: `Tuổi Trẻ: ${trimmed}` };
+  }
+  return { url: `https://timkiem.vnexpress.net/?q=${keyword}`, title: `VnExpress: ${trimmed}` };
+}
+
+function matchesNewsSource(card: MediaCard, filter: NewsSourceFilter): boolean {
+  if (filter === 'all') return true;
+  const host = card.webUrl.toLowerCase();
+  if (filter === 'vnexpress') return host.includes('vnexpress.net');
+  if (filter === 'thanhnien') return host.includes('thanhnien.vn');
+  return host.includes('tuoitre.vn');
+}
+
+function matchesVideoCategory(card: MediaCard, filter: VideoCategoryFilter): boolean {
+  if (filter === 'all') return true;
+  if (card.category) return card.category === filter;
+  return filter === 'news';
+}
+
 function AppContent() {
   const styles = usePaletteStyles(baseStyles);
-  const { t, colors: palette, language } = useUi();
+  const { t, colors: palette, prefsReady, serverUrl, setServerUrl } = useUi();
   const [feed, setFeed] = useState(DEMO_FEED);
+  const [initialLoaded, setInitialLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
   const pending = useRef(false);
@@ -60,6 +112,8 @@ function AppContent() {
   const topics = useTopicExplorer();
   const [latestOpen, setLatestOpen] = useState(false);
   const [budget, setBudget] = useState<TimeBudget>(null);
+  const [videoCategory, setVideoCategory] = useState<VideoCategoryFilter>('all');
+  const [newsSource, setNewsSource] = useState<NewsSourceFilter>('all');
 
   function backFromDiscover() {
     if (!latestOpen) return topics.back();
@@ -67,185 +121,485 @@ function AppContent() {
     return true;
   }
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     if (pending.current) return;
     pending.current = true;
     setRefreshing(true);
     try {
-      setFeed(await fetchFeed());
+      setFeed(await fetchFeed(force));
       setFetchFailed(false);
     } catch {
       setFetchFailed(true);
     } finally {
       pending.current = false;
       setRefreshing(false);
+      setInitialLoaded(true);
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!prefsReady) return;
+    void refresh();
+  }, [prefsReady, refresh]);
 
-  const renderCatalog = ({ destination, onSelect, onOpen, onScroll }: {
+  useEffect(() => {
+    if (!prefsReady) return;
+    const intervalMs = Math.max(60, feed.refreshIntervalSeconds ?? 300) * 1000;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function schedule(state: string) {
+      if (timer) clearInterval(timer);
+      if (state === 'active') {
+        timer = setInterval(() => { void refresh(true); }, intervalMs);
+      }
+    }
+    schedule(AppState.currentState ?? 'active');
+    const listener = AppState.addEventListener('change', schedule);
+    return () => {
+      if (timer) clearInterval(timer);
+      listener.remove();
+    };
+  }, [prefsReady, feed.refreshIntervalSeconds, refresh]);
+
+  if (!prefsReady || (!initialLoaded && refreshing)) {
+    return (
+      <SafeAreaView style={styles.splashRoot}>
+        <View style={styles.splashCenter}>
+          <Text style={styles.splashBadge}>L</Text>
+          <Text style={styles.splashBrand}>Limo Play</Text>
+          <ActivityIndicator size="large" color={palette.accentIcon} style={{ marginTop: 8 }} />
+          <Text style={styles.splashText}>
+            {serverUrl
+              ? t('Đang kết nối máy chủ Docker…', 'Connecting to Docker server…')
+              : t('Đang tải nội dung từ Internet…', 'Loading content from the internet…')}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const renderCatalog = ({ destination, onSelect, onOpen, onOpenService, onScroll }: {
     destination: CatalogDestination;
     onSelect: (destination: Destination) => void;
     onOpen: OpenContent;
+    onOpenService: (service: MediaType, url?: string, title?: string) => void;
     onScroll?: import('react-native').ScrollViewProps['onScroll'];
   }) => {
     const discover = destination === 'discover';
     if (discover && latestOpen) {
-      return <LatestScreen onScroll={onScroll} onBack={backFromDiscover}
-        renderCard={(item, published) => <MediaTile key={item.id} item={item} onOpen={onOpen} published={published} />} />;
+      return (
+        <LatestScreen
+          onScroll={onScroll}
+          onBack={backFromDiscover}
+          renderCard={(item, published) => <MediaTile key={item.id} item={item} onOpen={onOpen} published={published} />}
+        />
+      );
     }
     if (discover && topics.open) {
-      return <TopicExplorer onScroll={onScroll} explorer={topics} openProvider={openProviderSearch}
-        renderCard={item => <MediaTile key={item.id} item={item} onOpen={onOpen} />} />;
+      return (
+        <TopicExplorer
+          onScroll={onScroll}
+          explorer={topics}
+          openProvider={openProviderSearch}
+          renderCard={(item) => <MediaTile key={item.id} item={item} onOpen={onOpen} />}
+        />
+      );
     }
     const types = discover ? mediaTypes : [destination];
     const summary = fetchFailed
-      ? (feed.demoMode ? t('Đang hiển thị nội dung mẫu. Kéo xuống để thử lại.', 'Showing sample content. Pull down to retry.') : t('Đang hiển thị nội dung đã tải. Kéo xuống để thử lại.', 'Showing previously loaded content. Pull down to retry.'))
-      : feed.demoMode ? t('Có nội dung mẫu', 'Contains sample content') : t('Kéo xuống để cập nhật', 'Pull down to refresh');
+      ? t('Không kết nối được nguồn dữ liệu. Nhấn thử lại để tải lại.', 'Network interrupted or server unreachable. Tap Retry to reload.')
+      : t('Chọn thời lượng bên dưới nếu bạn đang bận rộn', 'Pick a time limit below for a quick break');
     const draft = discover ? '' : search.drafts[destination] ?? '';
     const result = discover ? undefined : search.results[destination];
     const searchDisabled = draft.trim().length < 2 || result?.status === 'loading';
-    const getCards = (type: MediaType) => feed.sections.filter(section => section.mediaType === type).flatMap(section => section.items);
+    const getCards = (type: MediaType) => feed.sections.filter((section) => section.mediaType === type).flatMap((section) => section.items);
     const submit = () => {
       if (discover || searchDisabled) return;
       Keyboard.dismiss();
-      void search.submit(destination, draft, getCards(destination));
+      const target = buildWebsiteSearchUrl(destination, draft, newsSource);
+      onOpenService(destination, target.url, target.title);
     };
 
-    return <ScrollView key={destination} style={styles.scroll} contentContainerStyle={styles.page}
-      keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={32}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#c6f36c" colors={['#406b31']} />}>
-      <View style={styles.intro}>
-        <Text accessibilityRole="header" style={styles.heading}>{discover ? t('Hôm nay bạn muốn gì?', 'What would you like today?') : categoryTitle(destination)}</Text>
-        {!result && <Text accessibilityLiveRegion="polite" style={styles.subtitle}>{summary}</Text>}
-      </View>
+    return (
+      <ScrollView
+        key={destination}
+        style={styles.scroll}
+        contentContainerStyle={styles.page}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={32}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(true); }} tintColor={palette.accentIcon} colors={['#406b31']} />}
+      >
+        {discover && <ServiceLauncherDock onOpenService={(svc, url, title) => onOpenService(svc, url, title)} />}
 
-      <View style={styles.timeFilters}>
-        {([3, 5, 10] as const).map(minutes => <Pressable key={minutes} accessibilityRole="button"
-          accessibilityLabel={t(`${minutes} phút`, `${minutes} minutes`)} accessibilityHint={t('Chạm lần nữa để bỏ lọc', 'Tap again to clear the filter')}
-          accessibilityState={{ selected: budget === minutes }} onPress={() => setBudget(old => old === minutes ? null : minutes)}
-          android_ripple={{ color: palette.border }} style={[styles.timeChip, budget === minutes && { backgroundColor: palette.accent }]}>
-          <Text style={{ color: budget === minutes ? palette.accentText : palette.text, fontWeight: '800' }}>{minutes} {t('phút', 'min')}</Text>
-        </Pressable>)}
-      </View>
-      {budget !== null && <Text style={styles.subtitle}>{t('Thời lượng đã biết; bài báo tính theo tóm tắt RSS. Chạm lại để bỏ lọc.', 'Known durations only; news uses RSS summary estimates. Tap again to clear.')}</Text>}
-      {fetchFailed && <Pressable accessibilityRole="button" onPress={refresh} style={styles.seeAll}><Text style={styles.seeAllText}>{t('↻ Thử lại', '↻ Retry')}</Text></Pressable>}
-
-      {discover && <Pressable accessibilityRole="button" onPress={topics.show}
-        style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-        <Text style={styles.seeAllText}>{t('Chủ đề nổi bật ›', 'Featured topics ›')}</Text>
-        <Text style={styles.subtitle}>{t('Tìm tin, video và nhạc theo cùng một chủ đề', 'Find news, video and music for one topic')}</Text>
-      </Pressable>}
-      {discover && <Pressable accessibilityRole="button" onPress={() => setLatestOpen(true)}
-        style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-        <Text style={styles.seeAllText}>{t('Mới cập nhật ›', 'Latest updates ›')}</Text>
-        <Text style={styles.subtitle}>{t('Tin mới, video và nhạc từ các nguồn theo dõi', 'New items from followed sources')}</Text>
-      </Pressable>}
-      {discover && <Pressable accessibilityRole="button" onPress={() => onSelect('game')}
-        style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-        <Text style={styles.seeAllText}>{t('Game · Xếp khối nhanh ›', 'Game · Quick Blocks ›')}</Text>
-        <Text style={styles.subtitle}>{t('Xem danh mục game chơi offline', 'Browse offline games')}</Text>
-      </Pressable>}
-
-      {!discover && <View style={styles.search}>
-        <View style={styles.searchField}>
-          <TextInput
-            accessibilityLabel={t(`Tìm trong ${categoryTitle(destination)}`, `Search ${categoryTitle(destination)}`)}
-            placeholder={t(searchHints[destination], { article: 'Topic or headline', spotify: 'Track, artist or playlist', youtube: 'Video or channel name' }[destination])}
-            placeholderTextColor={palette.muted}
-            style={styles.searchInput}
-            value={draft}
-            maxLength={100}
-            autoCapitalize="none"
-            returnKeyType="search"
-            onChangeText={text => search.edit(destination, text)}
-            onSubmitEditing={submit}
-          />
-          {!!draft && <Pressable accessibilityRole="button" accessibilityLabel={t('Xóa từ khóa', 'Clear search')}
-            onPress={() => search.edit(destination, '')} style={styles.clearSearch}>
-            <Text style={styles.clearSearchText}>×</Text>
-          </Pressable>}
+        <View style={styles.intro}>
+          <Text accessibilityRole="header" style={styles.heading}>
+            {discover ? t('Hôm nay bạn muốn gì?', 'What would you like today?') : categoryTitle(destination)}
+          </Text>
+          {!result && <Text accessibilityLiveRegion="polite" style={styles.subtitle}>{summary}</Text>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Tìm kiếm', 'Search')}
-          accessibilityState={{ disabled: searchDisabled, busy: result?.status === 'loading' }}
-          disabled={searchDisabled} onPress={submit}
-          style={({ pressed }) => [styles.searchButton, (pressed || searchDisabled) && styles.pressed]}>
-          <Text style={styles.searchButtonText}>{t('Tìm', 'Search')}</Text>
-        </Pressable>
-      </View>}
 
-      {!discover && result?.status === 'loading' && <View style={styles.searchStatus}>
-        <ActivityIndicator color={palette.accentIcon} />
-        <Text style={styles.subtitle} accessibilityLiveRegion="polite">{t('Đang tìm kiếm…', 'Searching…')}</Text>
-      </View>}
-      {!discover && result?.status === 'ready' && <View>
-        <Text style={styles.subtitle} accessibilityLiveRegion="polite">
-          {`${t(searchScope[result.scope], { provider: 'Results from', rss: 'Recent RSS results from', demo: 'Searching sample data for', catalog: 'Search unavailable; local catalogue results for' }[result.scope])} ${category[destination].source} · ${result.items.length} ${t('kết quả', 'results')}`}
-        </Text>
-        {destination !== 'article' && (result.scope !== 'provider' || !result.items.length) &&
-          <Pressable accessibilityRole="button" style={styles.seeAll}
-            onPress={() => { void openProviderSearch(destination, draft); }}>
-            <Text style={styles.seeAllText}>{t('Tìm trên', 'Search on')} {category[destination].source} ↗</Text>
-          </Pressable>}
-      </View>}
+        <View style={styles.timeFilters}>
+          {([3, 5, 10] as const).map((minutes) => (
+            <View
+              key={minutes}
+              style={[
+                styles.timeChipWrap,
+                budget === minutes && { backgroundColor: palette.accent, borderColor: palette.accent },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t(`${minutes} phút`, `${minutes} minutes`)}
+                accessibilityHint={t('Chạm lần nữa để bỏ lọc', 'Tap again to clear the filter')}
+                accessibilityState={{ selected: budget === minutes }}
+                onPress={() => setBudget((old) => (old === minutes ? null : minutes))}
+                android_ripple={{ color: palette.border, borderless: false }}
+                style={styles.timeChip}
+              >
+                <Text style={{ color: budget === minutes ? palette.accentText : palette.text, fontWeight: '800', fontSize: 13 }}>
+                  {minutes} {t('phút', 'min')}
+                </Text>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+        {budget !== null && (
+          <Text style={styles.subtitle}>
+            {t('Thời lượng đã biết; bài báo tính theo tóm tắt RSS. Chạm lại để bỏ lọc.', 'Known durations only; news uses RSS summary estimates. Tap again to clear.')}
+          </Text>
+        )}
 
-      {types.map(type => {
-        if (result?.status === 'loading') return null;
-        const items = result?.status === 'ready' ? result.items : getCards(type);
-        const eligible = items.filter(item => matchesBudget(item, budget));
-        const visible = eligible.slice(0, discover ? 3 : 10);
-        return <View key={type} style={styles.section}>
-          {discover && <View style={styles.sectionHeading}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>{categoryTitle(type)}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={t('Xem tất cả ', 'See all ') + categoryTitle(type)}
-              onPress={() => onSelect(type)} style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}>
-              <Text style={styles.seeAllText}>{t('Xem tất cả ›', 'See all ›')}</Text>
+        {fetchFailed && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorTitle}>
+              {serverUrl
+                ? t('Không thể kết nối máy chủ Docker', 'Cannot connect to Docker server')
+                : t('Không thể tải dữ liệu mới', 'Failed to refresh catalog')}
+            </Text>
+            <Text style={styles.errorDesc}>
+              {serverUrl
+                ? t(
+                    `Máy chủ ${serverUrl} không phản hồi. Hãy kiểm tra Wi-Fi / Docker rồi thử lại, hoặc chuyển nhanh sang chế độ độc lập trên điện thoại.`,
+                    `Docker server (${serverUrl}) is unreachable. Check Wi-Fi / Docker and retry, or switch back to standalone on-device mode.`,
+                  )
+                : t('Đang hiển thị nội dung hiện có. Kiểm tra mạng rồi thử lại.', 'Showing cached content. Check Wi-Fi and retry.')}
+            </Text>
+            <View style={styles.errorActions}>
+              <View style={styles.retryBtnWrap}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => { void refresh(true); }}
+                  android_ripple={{ color: palette.border, borderless: false }}
+                  style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.retryText}>↻ {t('Thử lại', 'Retry')}</Text>
+                </Pressable>
+              </View>
+              {Boolean(serverUrl) && (
+                <View style={styles.standaloneBtnWrap}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setFetchFailed(false);
+                      setServerUrl('');
+                    }}
+                    android_ripple={{ color: 'rgba(0,0,0,0.16)', borderless: false }}
+                    style={({ pressed }) => [styles.standaloneBtn, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.standaloneText}>{t('Dùng chế độ độc lập', 'Switch to standalone')}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+
+        {discover && (
+          <Pressable accessibilityRole="button" onPress={topics.show} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
+            <Text style={styles.seeAllText}>{t('Chủ đề nổi bật ›', 'Featured topics ›')}</Text>
+            <Text style={styles.subtitle}>{t('Tìm tin, video và nhạc theo cùng một chủ đề', 'Find news, video and music for one topic')}</Text>
+          </Pressable>
+        )}
+        {discover && (
+          <Pressable accessibilityRole="button" onPress={() => setLatestOpen(true)} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
+            <Text style={styles.seeAllText}>{t('Mới cập nhật ›', 'Latest updates ›')}</Text>
+            <Text style={styles.subtitle}>{t('Tin mới, video và nhạc từ các nguồn theo dõi', 'New items from followed sources')}</Text>
+          </Pressable>
+        )}
+        {discover && (
+          <Pressable accessibilityRole="button" onPress={() => onSelect('game')} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
+            <Text style={styles.seeAllText}>{t('Game · Xếp khối nhanh ›', 'Game · Quick Blocks ›')}</Text>
+            <Text style={styles.subtitle}>{t('Xem danh mục game chơi offline trên xe', 'Browse offline games')}</Text>
+          </Pressable>
+        )}
+
+        {!discover && (
+          <View style={styles.search}>
+            <View style={styles.searchField}>
+              <TextInput
+                accessibilityLabel={t(`Tìm trong ${categoryTitle(destination)}`, `Search ${categoryTitle(destination)}`)}
+                placeholder={t(searchHints[destination], { article: 'Topic or headline', spotify: 'Track, artist or playlist', youtube: 'Video or channel name' }[destination])}
+                placeholderTextColor={palette.muted}
+                style={styles.searchInput}
+                value={draft}
+                maxLength={100}
+                autoCapitalize="none"
+                returnKeyType="search"
+                onChangeText={(text) => search.edit(destination, text)}
+                onSubmitEditing={submit}
+              />
+              {!!draft && (
+                <Pressable accessibilityRole="button" accessibilityLabel={t('Xóa từ khóa', 'Clear search')} onPress={() => search.edit(destination, '')} style={styles.clearSearch}>
+                  <Text style={styles.clearSearchText}>×</Text>
+                </Pressable>
+              )}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Tìm kiếm', 'Search')}
+              accessibilityState={{ disabled: searchDisabled, busy: result?.status === 'loading' }}
+              disabled={searchDisabled}
+              onPress={submit}
+              style={({ pressed }) => [styles.searchButton, (pressed || searchDisabled) && styles.pressed]}
+            >
+              <Text style={styles.searchButtonText}>{t('Tìm', 'Search')}</Text>
             </Pressable>
-          </View>}
-          {visible.length ? <View style={styles.cards}>
-            {visible.map(item => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
-          </View> : <Text style={styles.empty}>{result
-            ? t('Không có kết quả trong nguồn này. Thử từ khóa khác.', 'No results in this source. Try another query or clear the time filter.')
-            : refreshing ? t('Đang tải nội dung…', 'Loading content…') : t('Chưa có nội dung. Kéo xuống để cập nhật.', 'No eligible content. Clear the time filter or pull down to refresh.')}</Text>}
-        </View>;
-      })}
-    </ScrollView>;
+          </View>
+        )}
+
+        {!discover && result?.status === 'loading' && (
+          <View style={styles.searchStatus}>
+            <ActivityIndicator color={palette.accentIcon} />
+            <Text style={styles.subtitle} accessibilityLiveRegion="polite">{t('Đang tìm kiếm…', 'Searching…')}</Text>
+          </View>
+        )}
+        {!discover && result?.status === 'ready' && (
+          <View>
+            <Text style={styles.subtitle} accessibilityLiveRegion="polite">
+              {`${t(searchScope[result.scope], { provider: 'Results from', rss: 'Recent RSS results from', demo: 'Searching sample data for', catalog: 'Search unavailable; local catalogue results for' }[result.scope])} ${category[destination].source} · ${result.items.length} ${t('kết quả', 'results')}`}
+            </Text>
+            {destination !== 'article' && (result.scope !== 'provider' || !result.items.length) && (
+              <Pressable accessibilityRole="button" style={styles.seeAll} onPress={() => { void openProviderSearch(destination, draft); }}>
+                <Text style={styles.seeAllText}>{t('Tìm trên', 'Search on')} {category[destination].source} ↗</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {destination === 'youtube' && (
+          <View style={styles.filterRow}>
+            {([
+              ['all', t('Tất cả', 'All')],
+              ['news', t('Tin tức', 'News')],
+              ['esports', 'Esports'],
+              ['sports', t('Thể thao', 'Sports')],
+            ] as ReadonlyArray<[VideoCategoryFilter, string]>).map(([catId, label]) => (
+              <View
+                key={catId}
+                style={[
+                  styles.filterChipWrap,
+                  videoCategory === catId && { backgroundColor: palette.accent, borderColor: palette.accent },
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: videoCategory === catId }}
+                  onPress={() => setVideoCategory(catId)}
+                  android_ripple={{ color: palette.border, borderless: false }}
+                  style={styles.filterChip}
+                >
+                  <Text style={[styles.filterChipText, videoCategory === catId && { color: palette.accentText }]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {destination === 'article' && (
+          <View style={styles.filterRow}>
+            {([
+              ['all', t('Tất cả', 'All')],
+              ['vnexpress', 'VnExpress'],
+              ['thanhnien', 'Thanh Niên'],
+              ['tuoitre', 'Tuổi Trẻ'],
+            ] as ReadonlyArray<[NewsSourceFilter, string]>).map(([srcId, label]) => (
+              <View
+                key={srcId}
+                style={[
+                  styles.filterChipWrap,
+                  newsSource === srcId && { backgroundColor: palette.accent, borderColor: palette.accent },
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: newsSource === srcId }}
+                  onPress={() => setNewsSource(srcId)}
+                  android_ripple={{ color: palette.border, borderless: false }}
+                  style={styles.filterChip}
+                >
+                  <Text style={[styles.filterChipText, newsSource === srcId && { color: palette.accentText }]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {types.map((type) => {
+          if (result?.status === 'loading') return null;
+          const rawItems = result?.status === 'ready' ? result.items : getCards(type);
+          const categoryFiltered = discover
+            ? rawItems
+            : type === 'youtube'
+              ? rawItems.filter((item) => matchesVideoCategory(item, videoCategory))
+              : type === 'article'
+                ? rawItems.filter((item) => matchesNewsSource(item, newsSource))
+                : rawItems;
+          const eligible = categoryFiltered.filter((item) => matchesBudget(item, budget));
+          const visible = eligible.slice(0, discover ? 3 : 30);
+          const musicCharts = !discover && type === 'spotify' ? visible.filter((item) => item.category === 'playlist' || item.badge === 'TOP 100') : [];
+          const musicReleases = !discover && type === 'spotify' ? visible.filter((item) => item.category !== 'playlist' && item.badge !== 'TOP 100') : [];
+          return (
+            <View key={type} style={styles.section}>
+              {discover && (
+                <View style={styles.sectionHeading}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>{categoryTitle(type)}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={t('Xem tất cả ', 'See all ') + categoryTitle(type)} onPress={() => onSelect(type)} style={({ pressed }) => [styles.seeAll, pressed && styles.pressed]}>
+                    <Text style={styles.seeAllText}>{t('Xem tất cả ›', 'See all ›')}</Text>
+                  </Pressable>
+                </View>
+              )}
+              {visible.length ? (
+                !discover && type === 'spotify' && musicCharts.length > 0 ? (
+                  <View style={{ gap: 12 }}>
+                    <Text style={styles.subGroupTitle}>{t('Bảng xếp hạng Top 100', 'Top 100 Charts')}</Text>
+                    <View style={styles.cards}>
+                      {musicCharts.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
+                    </View>
+                    {musicReleases.length > 0 && (
+                      <>
+                        <Text style={styles.subGroupTitle}>{t('Mới phát hành (cập nhật mỗi 12 giờ)', 'New Releases (updates every 12h)')}</Text>
+                        <View style={styles.cards}>
+                          {musicReleases.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
+                        </View>
+                      </>
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.cards}>
+                    {visible.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
+                  </View>
+                )
+              ) : (
+                <Text style={styles.empty}>
+                  {result
+                    ? t('Không có kết quả trong nguồn này. Thử từ khóa khác.', 'No results in this source. Try another query or clear the time filter.')
+                    : refreshing ? t('Đang tải nội dung…', 'Loading content…') : t('Chưa có nội dung. Kéo xuống để cập nhật.', 'No eligible content. Clear the time filter or pull down to refresh.')}
+                </Text>
+              )}
+            </View>
+          );
+        })}
+
+        {!discover && <ServiceCategoryFooter service={destination} onOpenService={(svc, url, title) => onOpenService(svc, url, title)} />}
+      </ScrollView>
+    );
   };
 
-  return <SafeAreaView style={styles.app}>
-      <HubApp items={feed.sections.flatMap(section => section.items)} renderCatalog={renderCatalog} onDiscoverBack={backFromDiscover} />
-    </SafeAreaView>;
+  return (
+    <SafeAreaView style={styles.app}>
+      <HubApp
+        items={feed.sections.flatMap((section) => section.items)}
+        renderCatalog={renderCatalog}
+        onDiscoverBack={backFromDiscover}
+        onServerChange={() => { void refresh(true); }}
+      />
+    </SafeAreaView>
+  );
 }
 
 export default function App() {
-  return <SafeAreaProvider><UiProvider><AppContent /></UiProvider></SafeAreaProvider>;
+  return (
+    <SafeAreaProvider>
+      <UiProvider>
+        <AppContent />
+      </UiProvider>
+    </SafeAreaProvider>
+  );
 }
 
 const baseStyles = StyleSheet.create({
   app: { flex: 1, backgroundColor: '#0b1119' },
+  splashRoot: { flex: 1, backgroundColor: '#0b1119', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  splashCenter: { alignItems: 'center', gap: 12 },
+  splashBadge: {
+    width: 64,
+    height: 64,
+    lineHeight: 64,
+    borderRadius: 18,
+    backgroundColor: '#c6f36c',
+    color: '#101b15',
+    fontSize: 32,
+    fontWeight: '900',
+    textAlign: 'center',
+    overflow: 'hidden',
+  },
+  splashBrand: { fontSize: 24, fontWeight: '800', color: '#f1f5f9' },
+  splashText: { fontSize: 13, fontWeight: '600', color: '#b7c7d6', textAlign: 'center' },
   scroll: { flex: 1 },
-  page: { width: '100%', maxWidth: 1120, alignSelf: 'center', padding: 16, paddingBottom: 28, gap: 16 },
+  page: { width: '100%', maxWidth: 1120, alignSelf: 'center', padding: 14, paddingBottom: 28, gap: 14 },
   timeFilters: { flexDirection: 'row', gap: 8 },
-  timeChip: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: '#121c28', borderWidth: 1, borderColor: '#2b3b49', overflow: 'hidden' },
-  intro: { gap: 5 },
-  topicEntry: { minHeight: 56, justifyContent: 'center', gap: 4, padding: 12, backgroundColor: '#121c28', borderColor: '#526778', borderWidth: 1, borderRadius: 12 },
-  heading: { fontSize: 24, fontWeight: '800', color: '#f1f5f9' },
-  subtitle: { fontSize: 13, color: '#b7c7d6' },
+  timeChipWrap: { flex: 1, borderRadius: 11, backgroundColor: '#121c28', borderWidth: 1, borderColor: '#2b3b49', overflow: 'hidden' },
+  timeChip: { minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 11 },
+  intro: { gap: 4 },
+  topicEntry: { minHeight: 52, justifyContent: 'center', gap: 3, padding: 12, backgroundColor: '#121c28', borderColor: '#2b3b49', borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  heading: { fontSize: 21, fontWeight: '800', color: '#f1f5f9' },
+  subtitle: { fontSize: 12.5, color: '#b7c7d6', lineHeight: 18 },
+  errorBox: {
+    backgroundColor: '#121c28',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#526778',
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    gap: 8,
+  },
+  errorTitle: { fontSize: 14.5, fontWeight: '800', color: '#f1f5f9', textAlign: 'center' },
+  errorDesc: { fontSize: 12.5, color: '#b7c7d6', textAlign: 'center', lineHeight: 18 },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 4 },
+  retryBtnWrap: { borderRadius: 999, backgroundColor: '#1d2b39', borderWidth: 1, borderColor: '#293848', overflow: 'hidden' },
+  retryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  retryText: { color: '#f1f5f9', fontSize: 13, fontWeight: '800' },
+  standaloneBtnWrap: { borderRadius: 999, backgroundColor: '#c6f36c', overflow: 'hidden' },
+  standaloneBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999 },
+  standaloneText: { color: '#102013', fontSize: 13, fontWeight: '800' },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  filterChipWrap: { borderRadius: 999, backgroundColor: '#121c28', borderWidth: 1, borderColor: '#2b3b49', overflow: 'hidden' },
+  filterChip: { minHeight: 36, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 999 },
+  filterChipText: { color: '#f1f5f9', fontSize: 12.5, fontWeight: '800' },
+  subGroupTitle: { color: '#c6f36c', fontSize: 12, fontWeight: '800', letterSpacing: 0.5, textTransform: 'uppercase' },
   search: { flexDirection: 'row', gap: 8 },
   searchField: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#526778', backgroundColor: '#121c28', borderRadius: 12 },
-  searchInput: { flex: 1, minWidth: 0, minHeight: 48, color: '#f1f5f9', paddingHorizontal: 12, fontSize: 15 },
-  clearSearch: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-  clearSearchText: { color: '#f1f5f9', fontSize: 22 },
-  searchButton: { minWidth: 48, minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: '#c6f36c' },
-  searchButtonText: { color: '#102013', fontWeight: '800' },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 42, color: '#f1f5f9', paddingHorizontal: 12, fontSize: 13.5 },
+  clearSearch: { minWidth: 42, minHeight: 42, justifyContent: 'center', alignItems: 'center' },
+  clearSearchText: { color: '#f1f5f9', fontSize: 20 },
+  searchButton: { minWidth: 54, minHeight: 42, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: '#c6f36c' },
+  searchButtonText: { color: '#102013', fontWeight: '800', fontSize: 13 },
   searchStatus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   section: { gap: 8 },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
-  sectionTitle: { color: '#f1f5f9', fontWeight: '800', fontSize: 18 },
-  seeAll: { minHeight: 48, minWidth: 48, justifyContent: 'center' },
+  sectionTitle: { color: '#f1f5f9', fontWeight: '800', fontSize: 16.5 },
+  seeAll: { minHeight: 36, minWidth: 48, justifyContent: 'center' },
   seeAllText: { color: '#c6f36c', fontWeight: '700', fontSize: 13 },
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  empty: { padding: 16, borderRadius: 14, backgroundColor: '#121c28', color: '#b7c7d6' },
+  empty: { padding: 14, borderRadius: 14, backgroundColor: '#121c28', color: '#b7c7d6', fontSize: 13 },
   pressed: { opacity: 0.68 },
 });

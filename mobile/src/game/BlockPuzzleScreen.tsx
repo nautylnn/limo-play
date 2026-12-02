@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { canPlace, newPuzzle, placePiece, puzzleStatus, SHAPES, TURN_LIMIT } from './blockPuzzle';
 import type { Puzzle } from './blockPuzzle';
+import { useGameSounds } from './soundEffects';
 
 const colors = ['#213243', '#c6f36c', '#78c6fa', '#f7a66c'];
 const previewAxis = [0, 1, 2];
@@ -16,6 +17,8 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
   const { width } = useWindowDimensions();
   const wide = width >= 720;
   const [selected, setSelected] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
+  const sounds = useGameSounds(muted);
   const status = puzzleStatus(puzzle);
   const playing = status === 'playing';
   const piece = selected === null ? null : puzzle.tray[selected];
@@ -26,6 +29,16 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
     if (selected === null || !playing) return;
     const next = placePiece(puzzle, selected, row, column);
     if (next === puzzle) return;
+    const nextStatus = puzzleStatus(next);
+    if (nextStatus === 'complete') {
+      sounds.play('win');
+    } else if (nextStatus === 'blocked') {
+      sounds.play('lose');
+    } else if (next.lines > puzzle.lines) {
+      sounds.play('clear');
+    } else {
+      sounds.play('place');
+    }
     onChange(next);
     setSelected(null);
   }
@@ -70,10 +83,20 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
           })}
         </View>
         <Text accessibilityLiveRegion="polite" style={[styles.muted, !playing && styles.accent]}>{instruction}</Text>
-        <Pressable accessibilityRole="button" style={styles.reset} onPress={() => {
-          onChange(newPuzzle());
-          setSelected(null);
-        }}><Text style={styles.resetText}>{t('Ván mới', 'New round')}</Text></Pressable>
+        <View style={styles.actionRow}>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.reset, pressed && styles.pressed]} onPress={() => {
+            onChange(newPuzzle());
+            setSelected(null);
+          }}><Text style={styles.resetText}>{t('Ván mới', 'New round')}</Text></Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={muted ? t('Bật âm thanh', 'Unmute sound effects') : t('Tắt âm thanh', 'Mute sound effects')}
+            style={({ pressed }) => [styles.reset, pressed && styles.pressed]}
+            onPress={() => setMuted((old) => !old)}
+          >
+            <Text style={styles.resetText}>{muted ? t('🔇 Tắt tiếng', '🔇 Sound off') : t('🔊 Âm thanh', '🔊 Sound on')}</Text>
+          </Pressable>
+        </View>
       </View>
       <View style={[styles.board, wide && styles.wideBoard]} accessibilityLabel={t('Bàn xếp khối 6 hàng, 6 cột', 'Block board, 6 rows and 6 columns')}>
         {puzzle.board.map((row, y) => <View key={y} style={styles.row}>
@@ -111,7 +134,8 @@ const baseStyles = StyleSheet.create({
   preview: { gap: 2 },
   previewRow: { flexDirection: 'row', gap: 2 },
   previewCell: { width: 11, height: 11, borderRadius: 2 },
-  reset: { minHeight: 48, alignSelf: 'flex-start', justifyContent: 'center', borderRadius: 10, paddingHorizontal: 12, backgroundColor: '#213243' },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  reset: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', borderRadius: 10, paddingHorizontal: 14, backgroundColor: '#213243', overflow: 'hidden' },
   resetText: { color: '#f1f5f9', fontWeight: '700' },
   board: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 4, padding: 6, borderRadius: 12, backgroundColor: '#101b27' },
   wideBoard: { flex: 1, alignSelf: 'flex-start' },
