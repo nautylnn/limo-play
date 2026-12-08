@@ -1,4 +1,5 @@
 import { MediaTile } from './src/content/MediaTile';
+import { parsePairingLink } from './src/ui/pairing';
 import { matchesBudget, TimeBudget } from './src/content/duration';
 import { ServiceCategoryFooter, ServiceLauncherDock } from './src/content/ServiceLauncher';
 import { UiProvider, usePaletteStyles, useUi } from './src/ui/UiProvider';
@@ -8,6 +9,7 @@ import {
   Alert,
   AppState,
   Keyboard,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,7 +20,7 @@ import {
 } from 'react-native';
 import { openBrowserAsync } from 'expo-web-browser';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { fetchFeed } from './src/api';
+import { fetchFeed, getRuntimeApiUrl, testServerConnection } from './src/api';
 import { DEMO_FEED } from './src/demoData';
 import { HubApp } from './src/content/HubApp';
 import type { CatalogDestination, Destination } from './src/content/HubApp';
@@ -106,7 +108,11 @@ function AppContent() {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
-  const pending = useRef(false);
+  const pending = useRef<{ server: string; id: number } | null>(null);
+  const requestId = useRef(0);
+  const catalogueOffsets = useRef<Partial<Record<CatalogDestination, number>>>({});
+  const pairingOpen = useRef(false);
+  const pairingInitialLinkHandled = useRef(false);
   const categoryTitle = (kind: MediaType) => ({ article: t('Tin tức', 'News'), spotify: t('Nhạc', 'Music'), youtube: 'Video' })[kind];
   const search = useCategorySearch();
   const topics = useTopicExplorer();
@@ -122,25 +128,78 @@ function AppContent() {
   }
 
   const refresh = useCallback(async (force = false) => {
-    if (pending.current) return;
-    pending.current = true;
+    const server = getRuntimeApiUrl();
+    if (pending.current?.server === server) return;
+    const id = ++requestId.current;
+    pending.current = { server, id };
     setRefreshing(true);
     try {
-      setFeed(await fetchFeed(force));
+      const next = await fetchFeed(force);
+      if (pending.current?.id !== id) return;
+      setFeed(next);
       setFetchFailed(false);
     } catch {
-      setFetchFailed(true);
+      if (pending.current?.id === id) setFetchFailed(true);
     } finally {
-      pending.current = false;
-      setRefreshing(false);
-      setInitialLoaded(true);
+      if (pending.current?.id === id) {
+        pending.current = null;
+        setRefreshing(false);
+        setInitialLoaded(true);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!prefsReady) return;
     void refresh();
-  }, [prefsReady, refresh]);
+  }, [prefsReady, refresh, serverUrl]);
+
+  useEffect(() => {
+    if (!prefsReady) return;
+    let alive = true;
+    function offerPairing(url: string) {
+      if (!alive || pairingOpen.current || !url.startsWith('limoplay://pair')) return;
+      const server = parsePairingLink(url);
+      if (!server) {
+        Alert.alert(t('Mã kết nối không hợp lệ', 'Invalid connection link'));
+        return;
+      }
+      pairingOpen.current = true;
+      Alert.alert(
+        t('Kết nối máy chủ Limo Play?', 'Connect to Limo Play server?'),
+        server + '\n\n' + (server.startsWith('http:')
+          ? t('Kết nối HTTP trên Wi-Fi riêng. Chỉ xác nhận nếu bạn tạo mã này trên laptop của mình.',
+              'HTTP on private Wi-Fi. Confirm only if you generated this code on your own laptop.')
+          : t('Chỉ xác nhận máy chủ bạn tin cậy.', 'Confirm only a server you trust.')),
+        [
+          { text: t('Hủy', 'Cancel'), style: 'cancel', onPress: () => { pairingOpen.current = false; } },
+          { text: t('Kết nối', 'Connect'), onPress: async () => {
+            const result = await testServerConnection(server);
+            pairingOpen.current = false;
+            if (result.ok && result.service === 'Limo Play API') {
+              setServerUrl(server);
+              if (serverUrl === server) void refresh();
+            } else {
+              Alert.alert(t('Không kết nối được', 'Could not connect'),
+                t('Kiểm tra Docker và Wi-Fi rồi mở lại mã kết nối.', 'Check Docker and Wi-Fi, then open the pairing link again.'));
+            }
+          } },
+        ],
+        { cancelable: true, onDismiss: () => { pairingOpen.current = false; } },
+      );
+    }
+
+    const subscription = Linking.addEventListener('url', ({ url }) => offerPairing(url));
+    if (!pairingInitialLinkHandled.current) {
+      void Linking.getInitialURL().then((url) => {
+        if (alive) {
+          pairingInitialLinkHandled.current = true;
+          if (url) offerPairing(url);
+        }
+      }).catch(() => {});
+    }
+    return () => { alive = false; subscription.remove(); };
+  }, [prefsReady, refresh, serverUrl, setServerUrl, t]);
 
   useEffect(() => {
     if (!prefsReady) return;
@@ -153,7 +212,10 @@ function AppContent() {
       }
     }
     schedule(AppState.currentState ?? 'active');
-    const listener = AppState.addEventListener('change', schedule);
+    const listener = AppState.addEventListener('change', (state) => {
+      schedule(state);
+      if (state === 'active') void refresh();
+    });
     return () => {
       if (timer) clearInterval(timer);
       listener.remove();
@@ -177,12 +239,14 @@ function AppContent() {
     );
   }
 
-  const renderCatalog = ({ destination, onSelect, onOpen, onOpenService, onScroll }: {
+  const renderCatalog = ({ destination, onSelect, onOpen, onOpenService, onScroll, resumeTitle, onResume }: {
     destination: CatalogDestination;
     onSelect: (destination: Destination) => void;
     onOpen: OpenContent;
     onOpenService: (service: MediaType, url?: string, title?: string) => void;
     onScroll?: import('react-native').ScrollViewProps['onScroll'];
+    resumeTitle?: string;
+    onResume?: () => void;
   }) => {
     const discover = destination === 'discover';
     if (discover && latestOpen) {
@@ -220,12 +284,16 @@ function AppContent() {
     };
 
     return (
-      <ScrollView
+      <CatalogueScroll
         key={destination}
+        initialOffset={catalogueOffsets.current[destination] ?? 0}
         style={styles.scroll}
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
-        onScroll={onScroll}
+        onScroll={(event) => {
+          catalogueOffsets.current[destination] = Math.max(0, event.nativeEvent.contentOffset.y);
+          onScroll?.(event);
+        }}
         scrollEventThrottle={32}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(true); }} tintColor={palette.accentIcon} colors={['#406b31']} />}
       >
@@ -314,6 +382,12 @@ function AppContent() {
           </View>
         )}
 
+        {onResume && resumeTitle && (
+          <Pressable accessibilityRole="button" onPress={onResume} style={styles.topicEntry}>
+            <Text style={styles.subtitle}>{t('Tiếp tục', 'Continue')}</Text>
+            <Text numberOfLines={2} style={styles.subtitle}>{resumeTitle}</Text>
+          </Pressable>
+        )}
         {discover && (
           <Pressable accessibilityRole="button" onPress={topics.show} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
             <Text style={styles.seeAllText}>{t('Chủ đề nổi bật ›', 'Featured topics ›')}</Text>
@@ -505,7 +579,7 @@ function AppContent() {
         })}
 
         {!discover && <ServiceCategoryFooter service={destination} onOpenService={(svc, url, title) => onOpenService(svc, url, title)} />}
-      </ScrollView>
+      </CatalogueScroll>
     );
   };
 
@@ -515,10 +589,14 @@ function AppContent() {
         items={feed.sections.flatMap((section) => section.items)}
         renderCatalog={renderCatalog}
         onDiscoverBack={backFromDiscover}
-        onServerChange={() => { void refresh(true); }}
       />
     </SafeAreaView>
   );
+}
+
+function CatalogueScroll({ initialOffset, ...props }: import('react-native').ScrollViewProps & { initialOffset: number }) {
+  const offset = useRef({ x: 0, y: initialOffset });
+  return <ScrollView {...props} contentOffset={offset.current} />;
 }
 
 export default function App() {

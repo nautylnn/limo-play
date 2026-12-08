@@ -62,12 +62,12 @@ export function ServiceLauncherDock({
   onOpenService: (service: MediaType, url?: string, title?: string) => void;
 }) {
   const styles = usePaletteStyles(baseStyles);
-  const { t, openMode, setOpenMode, colors: palette } = useUi();
+  const { t, language, openMode, setOpenMode, colors: palette } = useUi();
   const inApp = openMode === 'in_app';
 
   return (
     <View style={styles.dockCard}>
-      <View style={styles.dockHeader}>
+      <View style={[styles.dockHeader, language === 'vi' && styles.dockHeaderStacked]}>
         <Text style={styles.dockTitle}>{t('Ứng dụng nhanh', 'Quick apps')}</Text>
         <View style={styles.modePillWrap}>
           <Pressable
@@ -218,12 +218,15 @@ const baseStyles = StyleSheet.create({
     gap: 12,
   },
   dockHeader: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  dockHeaderStacked: { flexDirection: 'column', alignItems: 'flex-start' },
   dockTitle: {
+    maxWidth: '100%',
     color: '#b7c7d6',
     fontSize: 12,
     fontWeight: '800',
@@ -231,6 +234,8 @@ const baseStyles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   modePillWrap: {
+    maxWidth: '100%',
+    flexShrink: 1,
     borderRadius: 999,
     backgroundColor: '#1d2b39',
     borderWidth: 1,

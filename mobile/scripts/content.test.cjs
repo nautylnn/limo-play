@@ -207,7 +207,7 @@ test('YouTube document uses installed-app HTTPS identity and official controls',
   const document = youtube.youtubeDocument(videoId, 'host.exp.exponent');
   assert.equal(document.baseUrl, 'https://host.exp.exponent/');
   assert.match(document.html, /https:\/\/www.youtube.com\/iframe_api/);
-  assert.match(document.html, /autoplay:0,controls:1/);
+  assert.match(document.html, /autoplay:0,start:0,controls:1/);
   assert.match(document.html, /controls:1,fs:1/);
   assert.match(document.html, /strict-origin-when-cross-origin/);
   assert.throws(() => youtube.youtubeDocument('<script>', 'host.exp.exponent'));
@@ -224,10 +224,11 @@ const native = { View: 'View', Text: 'Text', Pressable: 'Pressable', AppState: a
 
 test('Quick Blocks screen selects a piece, triggers sound effects on move/reset, and resets the round', async () => {
   const playedSounds = [];
+  let resetActions;
   const { BlockPuzzleScreen } = load('src/game/BlockPuzzleScreen.tsx', {
     './blockPuzzle': blocks,
     './soundEffects': { useGameSounds: muted => ({ play: kind => { if (!muted) playedSounds.push(kind); } }) },
-    'react-native': { ...native, ScrollView: 'ScrollView', useWindowDimensions: () => ({ width: 393 }) },
+    'react-native': { ...native, Alert: { alert: (_title, _description, actions) => { resetActions = actions; } }, ScrollView: 'ScrollView', useWindowDimensions: () => ({ width: 393 }) },
   });
   let puzzle;
   let tree;
@@ -249,7 +250,15 @@ test('Quick Blocks screen selects a piece, triggers sound effects on move/reset,
     assert.deepEqual(playedSounds, ['place']);
     const reset = tree.root.findAllByType('Pressable').find(node =>
       node.findAllByType('Text').some(text => text.props.children === 'Ván mới'));
+    const undo = tree.root.findAllByType('Pressable').find(node =>
+      node.findAllByType('Text').some(text => text.props.children === 'Hoàn tác'));
+    await act(async () => undo.props.onPress());
+    assert.equal(puzzle.moves, 0);
+    await act(async () => button('Khối 1').props.onPress());
+    await act(async () => button('Hàng 1, cột 1').props.onPress());
     await act(async () => reset.props.onPress());
+    assert.equal(puzzle.moves, 1);
+    await act(async () => resetActions[1].onPress());
     assert.equal(puzzle.moves, 0);
     assert.equal(puzzle.board[0][0], 0);
   } finally { if (tree) await act(async () => tree.unmount()); }
@@ -454,9 +463,10 @@ test('Hub routes articles via unified InAppBrowser, fullscreen video, Android ba
     const unifiedBrowser = tree.root.findByType('InAppBrowser');
     assert.equal(unifiedBrowser.props.service, 'article');
     assert.equal(unifiedBrowser.props.url, 'https://thanhnien.vn/tin-tuc-24h.htm');
+    await act(async () => unifiedBrowser.props.onPageScroll(480));
     await act(async () => assert.equal(back(), true));
     assert.equal(tree.root.findAllByType('InAppBrowser').length, 0);
-    assert.ok(action('Đọc bài gốc'));
+    assert.ok(action('Đọc tiếp bài gốc'));
     await act(async () => assert.equal(back(), true));
     assert.equal(catalog.destination, 'article');
     assert.equal(opened.length, 0);
@@ -478,6 +488,14 @@ test('Hub routes articles via unified InAppBrowser, fullscreen video, Android ba
     assert.equal(opened.length, 0, 'Music card opens an app-owned detail before handoff');
     assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'Danh sách nhạc tiếp theo'), false);
     assert.ok(tree.root.findByType('Video').props.source.html.includes(videoId), 'Music detail mounts embedded YouTube player');
+    await act(async () => tree.root.findByType('Video').props.onMessage({ nativeEvent: { data: JSON.stringify({ type: 'position', value: 47.8 }) } }));
+    await act(async () => tab('Tin tức').props.onPress());
+    await act(async () => action('Đọc tiếp bài gốc').props.onPress());
+    assert.equal(tree.root.findByType('InAppBrowser').props.restoredOffset, 480);
+    await act(async () => back());
+    await act(async () => tab('Nhạc').props.onPress());
+    assert.match(tree.root.findByType('Video').props.source.html, /start:47/);
+    assert.equal(playlistCalls, 1, 'Switching tabs preserves the loaded queue');
     await act(async () => action('Bài tiếp ›').props.onPress());
     assert.ok(tree.root.findByType('Video').props.source.html.includes('aqz-KE-bpKQ'), 'Next button advances to #2 track');
     await act(async () => action('‹ Bài trước').props.onPress());
@@ -526,10 +544,9 @@ test('Hub routes articles via unified InAppBrowser, fullscreen video, Android ba
     await act(async () => findButton('Khối 1').props.onPress());
     await act(async () => findButton('Hàng 1, cột 1').props.onPress());
     assert.equal(tree.root.findByType(blockScreen.BlockPuzzleScreen).props.puzzle.moves, 1);
-    await act(async () => findButton('Cài đặt').props.onPress());
-    assert.equal(tree.root.findAllByType('SettingsScreen').length, 1);
+    assert.equal(tree.root.findByType(blockScreen.BlockPuzzleScreen).props.onScroll, undefined,
+      'Board scroll does not drive the app navigation');
     await act(async () => back());
-    assert.equal(tree.root.findByType(blockScreen.BlockPuzzleScreen).props.puzzle.moves, 1, 'Settings preserves the round');
     await act(async () => tab('Nhạc').props.onPress());
     await act(async () => tab('Game').props.onPress());
     assert.equal(search().props.value, 'xep khoi');
@@ -1161,4 +1178,18 @@ test('SettingsScreen uses default Docker placeholder 192.168.1.25:8000 when inpu
   } finally {
     if (tree) await act(async () => tree.unmount());
   }
+});
+
+test('Pairing links accept a LAN backend or trusted HTTPS origin and reject unrelated links', () => {
+  const { parsePairingLink } = load('src/ui/pairing.ts');
+  const link = target => 'limoplay://pair?server=' + encodeURIComponent(target);
+  assert.equal(parsePairingLink(link('http://192.168.1.103:8000')), 'http://192.168.1.103:8000');
+  assert.equal(parsePairingLink(link('https://server.example.test')), 'https://server.example.test');
+  for (const target of [
+    'http://8.8.8.8:8000', 'http://127.0.0.1:8000', 'http://192.168.1.103:9999',
+    'http://169.254.169.254:8000', 'https://user:secret@server.example.test',
+    'https://server.example.test/path', 'https://server.example.test/?token=abc',
+  ]) assert.equal(parsePairingLink(link(target)), null, target);
+  assert.equal(parsePairingLink(link('https://server.example.test') + '&server=duplicate'), null);
+  assert.equal(parsePairingLink('otherapp://pair?server=https://server.example.test'), null);
 });

@@ -22,8 +22,7 @@ export function GameSection({ onScroll, visible, playing, onPlay, onBack }: Prop
   const [query, setQuery] = useState('');
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
 
-  if (!visible) return null;
-  if (playing && puzzle) return <BlockPuzzleScreen onScroll={onScroll} puzzle={puzzle} onChange={setPuzzle} onBack={onBack} />;
+  const showingBoard = visible && playing && puzzle !== null;
 
   const matches = foldSearchText(query).trim().split(/\s+/).every(term => keywords.includes(term));
   const finished = puzzle !== null && puzzleStatus(puzzle) !== 'playing';
@@ -35,7 +34,13 @@ export function GameSection({ onScroll, visible, playing, onPlay, onBack }: Prop
     onPlay();
   }
 
-  return <ScrollView onScroll={onScroll} scrollEventThrottle={32} style={styles.screen} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+  return <>
+    {puzzle && (
+      <View style={{ flex: 1, display: showingBoard ? 'flex' : 'none' }} importantForAccessibility={showingBoard ? 'auto' : 'no-hide-descendants'}>
+        <BlockPuzzleScreen puzzle={puzzle} onChange={setPuzzle} onBack={onBack} />
+      </View>
+    )}
+    {visible && !showingBoard && <ScrollView onScroll={onScroll} scrollEventThrottle={32} style={styles.screen} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
     <View style={styles.intro}>
       <Text accessibilityRole="header" style={styles.title}>Game</Text>
       <Text style={styles.subtitle}>{t('Game chơi nhanh có sẵn trên thiết bị.', 'Quick games available on this device.')}</Text>
@@ -81,7 +86,8 @@ export function GameSection({ onScroll, visible, playing, onPlay, onBack }: Prop
     </View> : <Text accessibilityLiveRegion="polite" style={[styles.card, styles.subtitle]}>
       {t('Không tìm thấy trò chơi phù hợp. Thử tên khác hoặc xóa từ khóa.', 'No matching games. Try another title or clear search.')}
     </Text>}
-  </ScrollView>;
+  </ScrollView>}
+  </>;
 }
 
 const baseStyles = StyleSheet.create({

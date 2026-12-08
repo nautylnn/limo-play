@@ -74,7 +74,31 @@ Stop the container anytime with `Ctrl+C` or `docker compose down`.
 
 ---
 
-### Step 3 — Find your computer's Wi-Fi IPv4 address
+### Step 3 — Pair your phone with Docker by QR
+
+Use the updated Limo Play APK. On the same private Wi-Fi as your phone, open another
+PowerShell in the project root. Install the Node dependencies once with
+`npm.cmd --prefix mobile ci` if needed, then run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Show-PairingQr.ps1
+```
+
+1. Scan the QR with the phone camera. Open its pairing page and tap **Open Limo Play**.
+2. Check the address displayed in Limo Play and tap **Connect**. The app checks
+   `/health` and saves the address after the check succeeds.
+3. Reopening the app uses the saved server. If the laptop changes IP, generate
+   a fresh QR. If multiple network adapters are active, use `-LanIp YOUR_WIFI_IP`
+   on the laptop. Manual Docker settings remain available.
+
+The QR carries only the server address. Pair with a laptop you control on
+private Wi-Fi. HTTP here carries public catalogue data and provides no
+encryption or server authentication. For an authenticated server address, use a
+DNS name with a trusted HTTPS certificate and generate its QR with
+`-HttpsUrl https://your-server.example`. Reading and playback progress stays
+in the current app session and is never sent to the Docker server.
+
+### Manual fallback — Find your computer's Wi-Fi IPv4 address
 
 Connect your computer and Android phone to the **same private Wi-Fi network** (or a personal mobile hotspot; campus/guest Wi-Fi sometimes blocks device-to-device connections).
 
@@ -89,7 +113,7 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 
 ---
 
-### Step 4 — Connect the APK to your Docker server
+### Manual fallback — Connect using Settings
 
 1. Open **Limo Play** on your Android phone.
 2. Tap the **Settings (⚙)** icon in the top-right corner → **Docker Server** (`Máy chủ Docker`).
@@ -112,7 +136,8 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 | **Android Back Flow** | Press hardware Back inside WebView, detail/playlist views, category tabs, or Discover | WebView goes back a page before closing to exact view; track detail backs to its Top 100 playlist → Music tab; Video/News detail backs to its category tab → Discover → *"Press back again to exit"* → exits |
 | **Switch to Phone Apps** | Switch mode to **Phone apps** in Settings, Discover dock, or category footer | Tapping launcher icons or **Open in YouTube Music ↗** hands off to installed phone apps / external browser |
 | **Featured Topics & Latest** | Open **Featured topics** (`Chủ đề nổi bật`) and **Latest updates** (`Mới cập nhật`) on Discover | 20 curated topics with accent-folded filter; live channel/RSS polling snapshot |
-| **Offline Game** | Open **Game** → **Quick Blocks** (`Xếp khối nhanh`) | Place pieces on the 6×6 board offline with placement, clear, win, and game-over sound effects (toggleable) |
+| **Continue reading, listening, or watching** | Open an article, video, or track, switch tabs, then return. Use **Continue** if you used Back first | The app keeps the previous item and its in-app position during the session. Playback requires pressing Play. For original articles, use **Continue original article** after reopening the reader. |
+| **Offline Game** | Open **Game** → **Quick Blocks** (`Xếp khối nhanh`) | Place pieces on the 6×6 board offline with placement, clear, win, and game-over sound effects (toggleable). The app bars remain hidden on the board. Use **Game catalogue** to leave and **Continue round** to resume. Undo reverses the last move. |
 | **Settings Persistence** | Change Theme (Dark/Light/System), Language (VI/EN), Open mode, or Docker Server; relaunch app | All preferences persist across restarts |
 
 ---
@@ -152,6 +177,14 @@ If you prefer running the Python backend and Expo Go directly on Windows:
 ---
 
 ## Building the Android APK
+
+For an in-place update, keep `vn.limoplay.entertainment`, use the signing
+keystore of the APK already installed, and set `android.versionCode` in
+`mobile/app.json` higher than the installed version. This revision uses
+`versionCode: 2` (version `1.0.1`). If you already have generated Android
+sources, also make sure the build's native version code has been updated.
+Use the same local signing configuration or the same EAS project and
+keystore used for the previous APK.
 
 ### Option A — Local Windows Build (Android Studio + JDK 17/25)
 

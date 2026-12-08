@@ -2,7 +2,7 @@
   "expo": {
     "name": "Limo Play",
     "slug": "limo-play",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "limoplay",
@@ -29,7 +29,7 @@
     },
     "android": {
       "package": "vn.limoplay.entertainment",
-      "versionCode": 1,
+      "versionCode": 3,
       "backgroundColor": "#18191a",
       "splash": {
         "image": "./assets/splash-icon.png",

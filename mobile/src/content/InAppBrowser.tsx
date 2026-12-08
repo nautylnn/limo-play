@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import {
   ActivityIndicator,
   BackHandler,
@@ -121,6 +122,8 @@ export function youtubeThemeScript(darkMode: boolean): string {
 }
 
 type Props = {
+  restoredOffset?: number;
+  onPageScroll?: (offset: number) => void;
   service: MediaType;
   url: string;
   title: string;
@@ -128,7 +131,7 @@ type Props = {
   backHandlerRef?: MutableRefObject<(() => boolean) | null>;
 };
 
-export function InAppBrowser({ service, url, title, onBack, backHandlerRef }: Props) {
+export function InAppBrowser({ service, url, title, onBack, backHandlerRef, restoredOffset, onPageScroll }: Props) {
   const styles = usePaletteStyles(baseStyles);
   const { t, colors: palette, darkMode } = useUi();
   const webRef = useRef<WebView<Record<string, unknown>> | null>(null);
@@ -168,6 +171,7 @@ export function InAppBrowser({ service, url, title, onBack, backHandlerRef }: Pr
     return () => sub.remove();
   }, [backHandlerRef, canGoBack, onBack]);
 
+  const pendingOffset = useRef(restoredOffset ?? 0);
   const activeUrl = currentUrl || url;
   const meta = resolveServiceMeta(service, activeUrl);
   const lightSite = isLightOnlySite(activeUrl);
@@ -318,7 +322,19 @@ export function InAppBrowser({ service, url, title, onBack, backHandlerRef }: Pr
               setLoading(nav.loading);
             }}
             onLoadStart={() => setLoading(true)}
-            onLoadEnd={() => setLoading(false)}
+            onScroll={onPageScroll ? (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+              if (!pendingOffset.current && currentUrl === url) {
+                onPageScroll(Math.max(0, event.nativeEvent.contentOffset.y));
+              }
+            } : undefined}
+            onLoadEnd={(event) => {
+              setLoading(false);
+              if (event.nativeEvent.url === url && pendingOffset.current > 0) {
+                const y = pendingOffset.current;
+                pendingOffset.current = 0;
+                webRef.current?.injectJavaScript('window.scrollTo(0,' + y + '); true;');
+              }
+            }}
             onError={() => {
               setLoading(false);
               setFailed(true);

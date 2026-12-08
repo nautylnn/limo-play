@@ -35,6 +35,8 @@ type CatalogProps = {
   onOpen: (item: MediaCard) => Promise<void>;
   onOpenService: (service: MediaType, url?: string, title?: string) => void;
   onScroll?: ScrollViewProps['onScroll'];
+  resumeTitle?: string;
+  onResume?: () => void;
 };
 
 type Props = {
@@ -60,6 +62,12 @@ function extractPlaylistId(card: MediaCard): string | null {
   }
   return null;
 }
+
+type Checkpoint = {
+  selection: Selection | null;
+  playlist: PlaylistView | null;
+  tracks: MediaCard[];
+};
 
 const HIDE_THRESHOLD_PX = 56;
 const SHOW_THRESHOLD_PX = 44;
@@ -169,6 +177,10 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
   const related = selection ? items.filter((item) => item.mediaType === selection.card.mediaType && item.id !== selection.card.id).slice(0, 9) : [];
   const [gameOpen, setGameOpen] = useState(false);
   const playerScroll = useRef<ScrollViewInstance>(null);
+  const checkpoints = useRef<Partial<Record<MediaType, Checkpoint>>>({});
+  const articleOffsets = useRef(new Map<string, number>());
+  const webOffsets = useRef(new Map<string, number>());
+  const playbackPositions = useRef(new Map<string, number>());
 
   const loadPlaylistTracks = useCallback((listId: string) => {
     const reqId = ++playlistReqId.current;
@@ -192,20 +204,32 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
       });
   }, []);
 
-  const select = useCallback((next: Destination) => {
+  const remember = useCallback(() => {
+    if (destination === 'discover' || destination === 'game') return;
+    if (selection || activePlaylist) {
+      checkpoints.current[destination] = { selection, playlist: activePlaylist, tracks: playlistTracks };
+    }
+  }, [activePlaylist, destination, playlistTracks, selection]);
+
+  const select = useCallback((next: Destination, forceResume = false) => {
+    remember();
+    const checkpoint = (next !== destination || forceResume) && next !== 'discover' && next !== 'game'
+      ? checkpoints.current[next]
+      : undefined;
     playlistReqId.current += 1;
     showChrome(true);
     resetScrollTracker(0);
     setBrowser(null);
     setSettingsOpen(false);
-    setSelection(null);
-    setActivePlaylist(null);
-    setPlaylistTracks([]);
+    setSelection(checkpoint?.selection ?? null);
+    setActivePlaylist(checkpoint?.playlist ?? null);
+    setPlaylistTracks(checkpoint?.tracks ?? []);
     setPlaylistLoading(false);
     setPlaylistError(false);
+    if (checkpoint?.playlist && !checkpoint.tracks.length) loadPlaylistTracks(checkpoint.playlist.listId);
     setGameOpen(false);
     setDestination(next);
-  }, [resetScrollTracker, showChrome]);
+  }, [destination, loadPlaylistTracks, remember, resetScrollTracker, showChrome]);
 
   const back = useCallback(() => {
     if (browser) {
@@ -216,12 +240,14 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
     }
     if (settingsOpen) { setSettingsOpen(false); showChrome(true); return true; }
     if (selection) {
+      remember();
       showChrome(true);
       resetScrollTracker(0);
       setSelection(null);
       return true;
     }
     if (activePlaylist) {
+      if (!checkpoints.current.spotify?.selection) remember();
       playlistReqId.current += 1;
       showChrome(true);
       resetScrollTracker(0);
@@ -231,7 +257,12 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
       setPlaylistError(false);
       return true;
     }
-    if (gameOpen) { setGameOpen(false); return true; }
+    if (gameOpen) {
+      setGameOpen(false);
+      resetScrollTracker();
+      showChrome(true);
+      return true;
+    }
     if (destination !== 'discover') { select('discover'); return true; }
     if (onDiscoverBack?.()) return true;
 
@@ -247,7 +278,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
     if (exitToastTimer.current) clearTimeout(exitToastTimer.current);
     exitToastTimer.current = setTimeout(() => setExitToastVisible(false), EXIT_WINDOW_MS);
     return true;
-  }, [activePlaylist, browser, destination, gameOpen, onDiscoverBack, resetScrollTracker, select, selection, settingsOpen, showChrome]);
+  }, [activePlaylist, browser, destination, gameOpen, onDiscoverBack, remember, resetScrollTracker, select, selection, settingsOpen, showChrome]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', back);
@@ -308,6 +339,9 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
   }, [destination, loadPlaylistTracks, resetScrollTracker, selection, showChrome, t]);
 
   const overlayActive = settingsOpen || browser !== null;
+  const resume = destination !== 'discover' && destination !== 'game' ? checkpoints.current[destination] : undefined;
+  const resumeTitle = resume?.selection?.card.title ?? resume?.playlist?.title;
+  const originalArticle = browser?.service === 'article' && browser.url === article?.item.webUrl ? browser.url : null;
 
   return (
     <View style={styles.root}>
@@ -317,8 +351,11 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
           service={browser.service}
           url={browser.url}
           title={browser.title}
+          key={browser.url}
           onBack={() => { setBrowser(null); showChrome(true); }}
           backHandlerRef={browserBackRef}
+          restoredOffset={originalArticle ? webOffsets.current.get(originalArticle) : undefined}
+          onPageScroll={originalArticle ? (offset) => { webOffsets.current.set(originalArticle, offset); } : undefined}
         />
       ) : settingsOpen ? (
         <SettingsScreen onBack={back} />
@@ -329,7 +366,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
         accessibilityElementsHidden={overlayActive}
         importantForAccessibility={overlayActive ? 'no-hide-descendants' : 'auto'}
       >
-        <Animated.View style={{ height: chrome.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }), opacity: chrome, overflow: 'hidden' }}>
+        <Animated.View style={{ display: gameOpen ? 'none' : 'flex', height: chrome.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }), opacity: chrome, overflow: 'hidden' }}>
           <View style={styles.header}>
             <Text style={styles.mark} accessible={false}>L</Text>
             <Text style={styles.brand}>Limo Play</Text>
@@ -341,7 +378,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
 
         <View style={[styles.body, rail && styles.bodyWide]}>
           <View style={styles.main}>
-            <GameSection onScroll={onScroll} visible={destination === 'game'} playing={gameOpen} onPlay={() => setGameOpen(true)} onBack={back} />
+            <GameSection onScroll={gameOpen ? undefined : onScroll} visible={destination === 'game'} playing={gameOpen} onPlay={() => setGameOpen(true)} onBack={back} />
 
             {video ? (
               <ScrollView
@@ -366,7 +403,9 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
                   <Text style={styles.detailSubtitle}>{video.card.subtitle}</Text>
                 </View>
 
-                <YouTubePlayer key={video.videoId} videoId={video.videoId} title={video.title} suspended={overlayActive} />
+                <YouTubePlayer key={video.videoId} videoId={video.videoId} title={video.title} suspended={overlayActive}
+                  resumeAt={() => playbackPositions.current.get(video.videoId) ?? 0}
+                  onProgress={(seconds) => playbackPositions.current.set(video.videoId, seconds)} />
 
                 <Pressable
                   accessibilityRole="button"
@@ -384,7 +423,12 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
               <ArticleReader
                 key={article.item.id}
                 item={article.item}
-                onScroll={onScroll}
+                restoredOffset={articleOffsets.current.get(article.item.webUrl)}
+                onScroll={(event) => {
+                  articleOffsets.current.set(article.item.webUrl, Math.max(0, event.nativeEvent.contentOffset.y));
+                  onScroll?.(event);
+                }}
+                hasOriginalProgress={!!webOffsets.current.get(article.item.webUrl)}
                 related={related}
                 onOpen={open}
                 onReadFull={() => openService('article', article.item.webUrl, article.item.subtitle || article.item.title)}
@@ -418,6 +462,8 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
                     title={music.item.title}
                     mode="music"
                     suspended={overlayActive}
+                    resumeAt={() => playbackPositions.current.get(musicVideoId) ?? 0}
+                    onProgress={(seconds) => playbackPositions.current.set(musicVideoId, seconds)}
                     onOpenInApp={effectiveOpenMode === 'in_app' ? () => openService('spotify', music.item.webUrl, music.item.title) : undefined}
                     onEnded={nextMusicTrack ? () => { void open(nextMusicTrack); } : undefined}
                   />
@@ -548,13 +594,16 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
                 )}
               </ScrollView>
             ) : (
-              destination !== 'game' && renderCatalog({ destination, onSelect: select, onOpen: open, onOpenService: openService, onScroll })
+              destination !== 'game' && renderCatalog({ destination, onSelect: select, onOpen: open, onOpenService: openService, onScroll,
+                resumeTitle, onResume: resumeTitle ? () => select(destination, true) : undefined })
             )}
           </View>
 
             <Animated.View
               style={
-                rail
+                gameOpen
+                  ? { display: 'none' }
+                  : rail
                   ? styles.railFrame
                   : { maxHeight: footerChrome.interpolate({ inputRange: [0, 1], outputRange: [0, navHeight] }), opacity: footerChrome, overflow: 'hidden' }
               }

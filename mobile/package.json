@@ -20,14 +20,15 @@
   "devDependencies": {
     "@types/react": "~19.3.0",
     "react-test-renderer": "19.3.0",
+    "toqr": "0.1.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
+    "android": "expo run:android",
     "android:build": "expo run:android",
     "apk": "npx eas-cli@latest build --platform android --profile preview",
-    "ios": "expo start --ios",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/content.test.cjs"

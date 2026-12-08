@@ -1,7 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from ipaddress import IPv4Address, IPv4Network
+from urllib.parse import urlencode
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .feed import FeedService
@@ -51,6 +54,33 @@ app.include_router(events_router)
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     return HealthResponse(status="ok", service=settings.app_name)
+
+
+@app.get("/pair", response_class=HTMLResponse, include_in_schema=False)
+async def pair(request: Request) -> HTMLResponse:
+    # The QR points to this page so standard Android scanners can open an HTTP(S) URL.
+    target = request.url
+    host = target.hostname or ""
+    if target.scheme == "http":
+        try:
+            ip = IPv4Address(host)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="Pairing requires a private LAN IPv4 address.") from error
+        private_networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        if target.port != 8000 or not any(ip in IPv4Network(network) for network in private_networks):
+            raise HTTPException(status_code=400, detail="Pairing requires a private LAN IPv4 address on port 8000.")
+    if target.scheme not in ("http", "https") or not host:
+        raise HTTPException(status_code=400, detail="Invalid pairing URL.")
+    query = urlencode({"server": f"{target.scheme}://{target.netloc}"})
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Connect Limo Play</title>'
+        '<body style="font:20px system-ui;padding:24px"><h1>Limo Play</h1>'
+        f'<p><a href="limoplay://pair?{query}">Open Limo Play / Mở Limo Play</a></p>'
+        '<p>Confirm the server address in the installed app.</p></body></html>',
+        headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"},
+    )
 
 
 @app.get("/api/v1/feed", response_model=FeedResponse)

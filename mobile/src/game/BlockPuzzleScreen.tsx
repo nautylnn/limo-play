@@ -1,7 +1,7 @@
 import type { ScrollViewProps } from 'react-native';
 import { usePaletteStyles, useUi } from '../ui/UiProvider';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { canPlace, newPuzzle, placePiece, puzzleStatus, SHAPES, TURN_LIMIT } from './blockPuzzle';
 import type { Puzzle } from './blockPuzzle';
 import { useGameSounds } from './soundEffects';
@@ -15,9 +15,10 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
   const styles = usePaletteStyles(baseStyles);
   const { t, colors: palette, language } = useUi();
   const { width } = useWindowDimensions();
-  const wide = width >= 720;
+  const wide = width >= 640;
   const [selected, setSelected] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
+  const [previousMove, setPreviousMove] = useState<Puzzle | null>(null);
   const sounds = useGameSounds(muted);
   const status = puzzleStatus(puzzle);
   const playing = status === 'playing';
@@ -39,7 +40,31 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
     } else {
       sounds.play('place');
     }
+    setPreviousMove(puzzle);
     onChange(next);
+    setSelected(null);
+  }
+
+  function restart() {
+    onChange(newPuzzle());
+    setPreviousMove(null);
+    setSelected(null);
+  }
+
+  function confirmRestart() {
+    if (!puzzle.moves) { restart(); return; }
+    Alert.alert(t('Bắt đầu ván mới?', 'Start a new round?'),
+      t('Điểm và các nước đi của ván này sẽ bị xóa.', 'The score and moves for this round will be cleared.'),
+      [
+        { text: t('Hủy', 'Cancel'), style: 'cancel' },
+        { text: t('Ván mới', 'New round'), onPress: restart },
+      ]);
+  }
+
+  function undo() {
+    if (!previousMove) return;
+    onChange(previousMove);
+    setPreviousMove(null);
     setSelected(null);
   }
 
@@ -84,10 +109,11 @@ export function BlockPuzzleScreen({ onScroll, puzzle, onChange, onBack }: Props)
         </View>
         <Text accessibilityLiveRegion="polite" style={[styles.muted, !playing && styles.accent]}>{instruction}</Text>
         <View style={styles.actionRow}>
-          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.reset, pressed && styles.pressed]} onPress={() => {
-            onChange(newPuzzle());
-            setSelected(null);
-          }}><Text style={styles.resetText}>{t('Ván mới', 'New round')}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.reset, pressed && styles.pressed]} onPress={confirmRestart}><Text style={styles.resetText}>{t('Ván mới', 'New round')}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !previousMove }}
+            disabled={!previousMove} onPress={undo} style={[styles.reset, !previousMove && styles.disabled]}>
+            <Text style={styles.resetText}>{t('Hoàn tác', 'Undo')}</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={muted ? t('Bật âm thanh', 'Unmute sound effects') : t('Tắt âm thanh', 'Mute sound effects')}
@@ -143,4 +169,5 @@ const baseStyles = StyleSheet.create({
   cell: { flex: 1, aspectRatio: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#c6f36c' },
   pressed: { opacity: 0.7 },
+  disabled: { opacity: 0.45 },
 });

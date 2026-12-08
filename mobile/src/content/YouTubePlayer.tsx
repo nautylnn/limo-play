@@ -14,6 +14,8 @@ type YouTubePlayerProps = {
   mode?: 'video' | 'music';
   onOpenInApp?: () => void;
   onEnded?: () => void;
+  resumeAt?: () => number;
+  onProgress?: (seconds: number) => void;
 };
 
 export function YouTubePlayer({
@@ -23,6 +25,8 @@ export function YouTubePlayer({
   mode = 'video',
   onOpenInApp,
   onEnded,
+  resumeAt,
+  onProgress,
 }: YouTubePlayerProps) {
   const styles = usePaletteStyles(baseStyles);
   const { t, colors: palette, language } = useUi();
@@ -39,7 +43,10 @@ export function YouTubePlayer({
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
   const appId = (Application.applicationId ?? 'vn.limoplay.entertainment').toLowerCase();
-  const source = useMemo(() => youtubeDocument(videoId, appId), [videoId, appId]);
+  const resumeRef = useRef(resumeAt);
+  resumeRef.current = resumeAt;
+  const source = useMemo(() => youtubeDocument(videoId, appId, resumeRef.current?.() ?? 0),
+    [videoId, appId, attempt, active, suspended]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setActive(state === 'active'));
     return () => subscription.remove();
@@ -98,6 +105,12 @@ export function YouTubePlayer({
         onMessage={event => {
           try {
             const payload = JSON.parse(event.nativeEvent.data);
+            if (payload.type === 'position') {
+              if (typeof payload.value === 'number' && Number.isFinite(payload.value) && payload.value >= 0) {
+                onProgress?.(payload.value);
+              }
+              return;
+            }
             if (startupTimer.current) clearTimeout(startupTimer.current);
             if (payload.type === 'ready') {
               setFailed(false);

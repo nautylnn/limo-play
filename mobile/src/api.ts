@@ -42,7 +42,7 @@ async function getJson<T>(path: string): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(`${activeBaseUrl()}${path}`, { signal: controller.signal });
+    const response = await fetch(`${activeBaseUrl()}${path}`, { signal: controller.signal, credentials: 'omit' });
     if (!response.ok) throw new Error(`Request failed: ${response.status}`);
     return await response.json() as T;
   } finally {
@@ -60,15 +60,18 @@ export async function testServerConnection(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(`${normalized}/health`, { signal: controller.signal });
+    const response = await fetch(`${normalized}/health`, { signal: controller.signal, credentials: 'omit' });
     if (!response.ok) {
       return { ok: false, url: normalized, error: `HTTP ${response.status}` };
+    }
+    if (response.url && response.url !== normalized + '/health') {
+      return { ok: false, url: normalized, error: 'Unexpected health-check redirect' };
     }
     const data = (await response.json()) as { status?: string; service?: string };
     return {
       ok: data?.status === 'ok',
       url: normalized,
-      service: data?.service ?? 'Limo Play API',
+      service: typeof data?.service === 'string' ? data.service : undefined,
     };
   } catch (error) {
     return {

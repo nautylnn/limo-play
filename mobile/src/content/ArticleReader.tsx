@@ -1,4 +1,6 @@
 import { usePaletteStyles, useUi } from '../ui/UiProvider';
+import { useRef } from 'react';
+import type { ScrollViewInstance } from 'react-native';
 import { Image, Pressable, ScrollView, ScrollViewProps, StyleSheet, Text, View } from 'react-native';
 import type { MediaCard } from '../types';
 import { MediaTile } from './MediaTile';
@@ -10,12 +12,16 @@ type Props = {
   onBack: () => void;
   onScroll?: ScrollViewProps['onScroll'];
   related?: MediaCard[];
+  restoredOffset?: number;
+  hasOriginalProgress?: boolean;
   onOpen?: (item: MediaCard) => Promise<void>;
 };
 
-export function ArticleReader({ item, onReadFull, onBack, related = [], onOpen, onScroll }: Props) {
+export function ArticleReader({ item, onReadFull, onBack, related = [], onOpen, onScroll, restoredOffset, hasOriginalProgress }: Props) {
   const styles = usePaletteStyles(baseStyles);
   const { t, language } = useUi();
+  const readerScroll = useRef<ScrollViewInstance>(null);
+  const pendingOffset = useRef(restoredOffset ?? 0);
   const sourceName = item.subtitle?.trim() || 'VnExpress';
   const sourceBadge = (item.badge?.trim() || sourceName).toUpperCase();
 
@@ -27,7 +33,15 @@ export function ArticleReader({ item, onReadFull, onBack, related = [], onOpen, 
         </Pressable>
         <Text style={styles.kicker}>{sourceBadge}</Text>
       </View>
-      <ScrollView onScroll={onScroll} scrollEventThrottle={32} style={styles.reader} contentContainerStyle={styles.summary}>
+      <ScrollView ref={readerScroll}
+        onContentSizeChange={(_width, height) => {
+          if (pendingOffset.current > 0 && height > pendingOffset.current) {
+            readerScroll.current?.scrollTo({ y: pendingOffset.current, animated: false });
+            pendingOffset.current = 0;
+          }
+        }}
+        onScroll={(event) => { if (!pendingOffset.current) onScroll?.(event); }}
+        onScrollBeginDrag={() => { pendingOffset.current = 0; }} scrollEventThrottle={32} style={styles.reader} contentContainerStyle={styles.summary}>
         <View style={styles.articleCard}>
           <View style={styles.metaTop}>
             <Text style={styles.kicker}>{sourceName.toUpperCase()}</Text>
@@ -46,7 +60,7 @@ export function ArticleReader({ item, onReadFull, onBack, related = [], onOpen, 
             style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
             onPress={onReadFull}
           >
-            <Text style={styles.primaryText}>{t('Đọc bài gốc', 'Read original')}</Text>
+            <Text style={styles.primaryText}>{hasOriginalProgress ? t('Đọc tiếp bài gốc', 'Continue original article') : t('Đọc bài gốc', 'Read original')}</Text>
           </Pressable>
         </View>
         {onOpen && related.length > 0 && (
