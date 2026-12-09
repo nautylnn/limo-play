@@ -368,7 +368,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
       >
         <Animated.View style={{ display: gameOpen ? 'none' : 'flex', height: chrome.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }), opacity: chrome, overflow: 'hidden' }}>
           <View style={styles.header}>
-            <Text style={styles.mark} accessible={false}>L</Text>
+            <Image source={require('../../assets/icon.png')} style={styles.markImage} contentFit="cover" accessible={false} />
             <Text style={styles.brand}>Limo Play</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Cài đặt', 'Settings')} onPress={() => setSettingsOpen(true)} style={styles.gear}>
               <Image source={require('../../assets/ui/gear.svg')} style={{ width: 20, height: 20 }} tintColor={palette.text} />
@@ -715,16 +715,11 @@ const baseStyles = StyleSheet.create({
     borderBottomColor: '#293848',
     backgroundColor: '#121c28',
   },
-  mark: {
-    backgroundColor: '#c6f36c',
-    color: '#101b15',
-    borderRadius: 9,
+  markImage: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     overflow: 'hidden',
-    fontWeight: '900',
-    textAlign: 'center',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    fontSize: 14,
   },
   brand: { color: '#f1f5f9', fontSize: 19, fontWeight: '800', flexShrink: 1 },
   body: { flex: 1, minHeight: 0 },

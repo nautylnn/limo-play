@@ -32,7 +32,7 @@ function load(relative, mocks = {}) {
   const module = { exports: {} };
   const context = { module, exports: module.exports, require: name => name in mocks ? mocks[name]
     : name.endsWith('/ui/UiProvider') ? uiMock
-    : name.endsWith('.svg') ? name
+    : /\.(svg|png|jpe?g|webp)$/i.test(name) ? name
     : name === 'expo-image' ? { Image: 'Image' }
     : name === './MediaTile' ? { MediaTile: 'MediaTile' }
     : name === './duration' ? load('src/content/duration.ts')

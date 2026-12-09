@@ -37,7 +37,7 @@
         "backgroundColor": "#18191a"
       },
       "adaptiveIcon": {
-        "backgroundColor": "#18191a",
+        "backgroundColor": "#a5e127",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

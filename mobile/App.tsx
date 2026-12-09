@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { openBrowserAsync } from 'expo-web-browser';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { fetchFeed, getRuntimeApiUrl, testServerConnection } from './src/api';
 import { DEMO_FEED } from './src/demoData';
 import { HubApp } from './src/content/HubApp';
@@ -226,7 +227,7 @@ function AppContent() {
     return (
       <SafeAreaView style={styles.splashRoot}>
         <View style={styles.splashCenter}>
-          <Text style={styles.splashBadge}>L</Text>
+          <Image source={require('./assets/icon.png')} style={styles.splashBadge} contentFit="cover" accessible={false} />
           <Text style={styles.splashBrand}>Limo Play</Text>
           <ActivityIndicator size="large" color={palette.accentIcon} style={{ marginTop: 8 }} />
           <Text style={styles.splashText}>
@@ -614,15 +615,9 @@ const baseStyles = StyleSheet.create({
   splashRoot: { flex: 1, backgroundColor: '#0b1119', justifyContent: 'center', alignItems: 'center', padding: 24 },
   splashCenter: { alignItems: 'center', gap: 12 },
   splashBadge: {
-    width: 64,
-    height: 64,
-    lineHeight: 64,
-    borderRadius: 18,
-    backgroundColor: '#c6f36c',
-    color: '#101b15',
-    fontSize: 32,
-    fontWeight: '900',
-    textAlign: 'center',
+    width: 72,
+    height: 72,
+    borderRadius: 20,
     overflow: 'hidden',
   },
   splashBrand: { fontSize: 24, fontWeight: '800', color: '#f1f5f9' },

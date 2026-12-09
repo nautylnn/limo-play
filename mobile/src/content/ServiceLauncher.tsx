@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import type { ImageSource } from 'expo-image';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MediaType } from '../types';
 import { usePaletteStyles, useUi } from '../ui/UiProvider';
@@ -14,46 +16,51 @@ export const SERVICE_APP_LINKS: Record<MediaType, string | null> = {
   spotify: null,
 };
 
+const APP_ICONS = {
+  vnexpress: require('../../assets/apps/vnexpress.png') as ImageSource,
+  thanhnien: require('../../assets/apps/thanhnien.png') as ImageSource,
+  tuoitre: require('../../assets/apps/tuoitre.png') as ImageSource,
+  youtube: require('../../assets/apps/youtube.png') as ImageSource,
+  ytmusic: require('../../assets/apps/ytmusic.png') as ImageSource,
+} as const;
+
 export const NEWS_SOURCES: ReadonlyArray<{
   id: string;
   label: string;
   shortLabel: string;
-  glyph: string;
+  icon: ImageSource;
   url: string;
   bg: string;
-  fg: string;
 }> = [
-  { id: 'vnexpress', label: 'VnExpress', shortLabel: 'VnExpress', glyph: 'V', url: 'https://vnexpress.net', bg: '#9f224e', fg: '#ffffff' },
-  { id: 'thanhnien', label: 'Thanh Niên', shortLabel: 'Thanh Niên', glyph: 'TN', url: 'https://thanhnien.vn', bg: '#0072bc', fg: '#ffffff' },
-  { id: 'tuoitre', label: 'Tuổi Trẻ', shortLabel: 'Tuổi Trẻ', glyph: 'TT', url: 'https://tuoitre.vn', bg: '#ed1c24', fg: '#ffffff' },
+  { id: 'vnexpress', label: 'VnExpress', shortLabel: 'VnExpress', icon: APP_ICONS.vnexpress, url: 'https://vnexpress.net', bg: '#9f224e' },
+  { id: 'thanhnien', label: 'Thanh Niên', shortLabel: 'Thanh Niên', icon: APP_ICONS.thanhnien, url: 'https://thanhnien.vn', bg: '#0072bc' },
+  { id: 'tuoitre', label: 'Tuổi Trẻ', shortLabel: 'Tuổi Trẻ', icon: APP_ICONS.tuoitre, url: 'https://tuoitre.vn', bg: '#ed1c24' },
 ];
 
 const DOCK_APPS: ReadonlyArray<{
   key: string;
   service: MediaType;
   label: string;
-  glyph: string;
+  icon: ImageSource;
   url: string;
   bg: string;
-  fg: string;
 }> = [
   ...NEWS_SOURCES.map((src) => ({
     key: src.id,
     service: 'article' as MediaType,
     label: src.shortLabel,
-    glyph: src.glyph,
+    icon: src.icon,
     url: src.url,
     bg: src.bg,
-    fg: src.fg,
   })),
-  { key: 'youtube', service: 'youtube', label: 'YouTube', glyph: '▶', url: 'https://m.youtube.com', bg: '#e62117', fg: '#ffffff' },
-  { key: 'ytmusic', service: 'spotify', label: 'YT Music', glyph: '♫', url: 'https://music.youtube.com', bg: '#ff0033', fg: '#ffffff' },
+  { key: 'youtube', service: 'youtube', label: 'YouTube', icon: APP_ICONS.youtube, url: 'https://m.youtube.com', bg: '#ffffff' },
+  { key: 'ytmusic', service: 'spotify', label: 'YT Music', icon: APP_ICONS.ytmusic, url: 'https://music.youtube.com', bg: '#18191a' },
 ];
 
-const CATEGORY_META: Record<MediaType, { label: string; glyph: string; bg: string; fg: string }> = {
-  article: { label: 'Báo điện tử', glyph: '▤', bg: '#9f224e', fg: '#ffffff' },
-  youtube: { label: 'YouTube', glyph: '▶', bg: '#e62117', fg: '#ffffff' },
-  spotify: { label: 'YouTube Music', glyph: '♫', bg: '#ff0033', fg: '#ffffff' },
+const CATEGORY_META: Record<MediaType, { label: string; icon: ImageSource; bg: string }> = {
+  article: { label: 'Báo điện tử', icon: APP_ICONS.vnexpress, bg: '#9f224e' },
+  youtube: { label: 'YouTube', icon: APP_ICONS.youtube, bg: '#ffffff' },
+  spotify: { label: 'YouTube Music', icon: APP_ICONS.ytmusic, bg: '#18191a' },
 };
 
 export function ServiceLauncherDock({
@@ -95,9 +102,7 @@ export function ServiceLauncherDock({
               style={({ pressed }) => [styles.appTile, pressed && styles.pressed]}
             >
               <View style={[styles.appIcon, { backgroundColor: item.bg }]}>
-                <Text style={[styles.appGlyph, item.glyph.length > 1 && styles.appGlyphCompact, { color: item.fg }]}>
-                  {item.glyph}
-                </Text>
+                <Image source={item.icon} style={styles.appIconImage} contentFit="cover" accessible={false} />
               </View>
               <Text style={styles.appLabel} numberOfLines={1}>
                 {item.label}
@@ -126,7 +131,7 @@ export function ServiceCategoryFooter({
     <View style={styles.footerCard}>
       <View style={styles.footerTop}>
         <View style={[styles.footerIcon, { backgroundColor: item.bg }]}>
-          <Text style={[styles.footerGlyph, { color: item.fg }]}>{item.glyph}</Text>
+          <Image source={item.icon} style={styles.appIconImage} contentFit="cover" accessible={false} />
         </View>
         <View style={styles.footerCopy}>
           <Text style={styles.footerTitle}>
@@ -153,6 +158,7 @@ export function ServiceCategoryFooter({
                 android_ripple={{ color: 'rgba(255,255,255,0.22)', borderless: false }}
                 style={({ pressed }) => [styles.newsBtn, pressed && styles.pressed]}
               >
+                <Image source={src.icon} style={styles.newsBtnIcon} contentFit="cover" accessible={false} />
                 <Text style={styles.newsBtnText} numberOfLines={1}>
                   {src.label} {inApp ? '›' : '↗'}
                 </Text>
@@ -258,9 +264,10 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#293848',
   },
-  appGlyph: { fontSize: 21, fontWeight: '900' },
-  appGlyphCompact: { fontSize: 16, letterSpacing: -0.4 },
+  appIconImage: { width: '100%', height: '100%' },
   appLabel: { color: '#f1f5f9', fontSize: 11, fontWeight: '700', textAlign: 'center' },
   footerCard: {
     backgroundColor: '#121c28',
@@ -279,8 +286,9 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#293848',
   },
-  footerGlyph: { fontSize: 20, fontWeight: '900' },
   footerCopy: { flex: 1, minWidth: 0, gap: 2 },
   footerTitle: { color: '#f1f5f9', fontSize: 15, fontWeight: '800' },
   footerSub: { color: '#b7c7d6', fontSize: 12, lineHeight: 17 },
@@ -288,12 +296,15 @@ const baseStyles = StyleSheet.create({
   newsBtnWrap: { flex: 1, borderRadius: 11, overflow: 'hidden' },
   newsBtn: {
     minHeight: 42,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
     paddingHorizontal: 6,
     borderRadius: 11,
   },
-  newsBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  newsBtnIcon: { width: 18, height: 18, borderRadius: 5 },
+  newsBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '800', textAlign: 'center', flexShrink: 1 },
   primaryBtnWrap: {
     borderRadius: 12,
     backgroundColor: '#c6f36c',
