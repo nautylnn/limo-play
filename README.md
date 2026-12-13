@@ -2,6 +2,18 @@
 
 Limo Play is an Android passenger entertainment hub built with **Expo (React Native)** and a **FastAPI + Docker** backend. It opens on **Discover** and includes dedicated **News (VnExpress, Thanh Niên, Tuổi Trẻ)**, **Music (YouTube Music)**, **Video (YouTube)**, and **Game (Quick Blocks)** tabs.
 
+## Final assignment · 13 December 2026
+
+[Final report (PDF)](docs/LimoPlay-Final.pdf) · [Mobile](mobile/README.md) · [Backend and Admin](backend/README.md) · [Load lab](performance/README.md) · [Test rationale](performance/THRESHOLDS.md)
+
+**Start here.** Install the separately submitted `LimoPlay-1.0.3-arm64.apk` on an ARM64 Android phone. No Metro or Expo Go is needed. For a guest demo open Discover, try a time chip, clear it and play Quick Blocks. Provider availability and item counts vary. To assess accounts or publication, start Docker Desktop and follow the backend guide. The laptop and phone must share a reachable private network. Use a short clone path such as `D:\LP` for native Windows builds.
+
+**Report navigation.** Pages 50–54 compare the delivered system with the original v5 proposal. To rebuild the combined report, extract the Assignment 01 LaTeX archive in the repository root, place `docs/delivery.tex` next to its main file and insert `\input{delivery}` before `\end{document}`. The submitted LaTeX package includes the revised cover and reading guide. Run pdfLaTeX three times.
+
+**Evidence.** 33 mobile tests and 39 backend tests passed locally. The 500-VU ramp stopped early with 524 search failures across 10,084 business requests. The 1,000-VU ceiling is a test setting. See section 12.5 before interpreting performance. The lab uses synthetic accounts and providers. Do not run load against the main API.
+
+APK SHA-256: `BEFB14E69F85977F4F02481AC90B1157E9762DB64FEE978C1AFA368BF0FF7736`
+
 ### Key Features
 
 - **Figma-Aligned Dark & Light UI:** `#18191a` / `#242526` dark mode and `#f0f2f5` / `#ffffff` light mode with `#c6f36c` lime accents, Dark/Light/System theme persistence, and **Vietnamese / English** language switching. Native websites respect each provider's own theme (e.g., news sites remain light; YouTube syncs with the app's Dark/Light setting).
@@ -17,6 +29,64 @@ Limo Play is an Android passenger entertainment hub built with **Expo (React Nat
 - **Offline Quick Blocks Game with Sound Effects:** Built-in 6×6 block puzzle with bundled sound effects for piece placement, line clears, victory, and game over (plus sound toggle).
 
 ---
+
+## Accounts and desktop administration
+
+Guest access is the existing experience. Signed-in users can tap a heart on a
+News, Music, or Video card, then reopen or remove the item in **Settings → Account
+→ Favorites**. **Content preferences** lists all supported news publishers and
+the available Music and Video categories. The selected option becomes the default
+filter when opening that tab. Profile data is stored per account in the backend.
+The mobile session stays in memory and requires signing in again after app restart.
+
+Open the admin console in a **desktop browser** at `http://localhost:8000/admin`.
+It manages Video categories and YouTube channels, Music categories and
+YouTube Music playlists, and shows backend CPU average, memory, storage and
+request statistics. Category order follows the order in the editor. For
+charts, keep the playlist in the `charts` category. Enter the ID in the playlist
+URL's `list=` parameter. Enter a channel ID starting with `UC` for video channels.
+
+For an HTTPS installation, use the deployed server's `/admin` page and its HTTPS
+address in the app. For a private Wi-Fi classroom demo with Docker and HTTP,
+set `ALLOW_INSECURE_LAN_AUTH=true` in `backend/.env` and use temporary, unique
+demo passwords. HTTP exposes account traffic to the LAN. The HTTP LAN mode is
+off by default and should be disabled when deploying outside the demo.
+
+From the project root, build the service and create your first admin:
+
+```powershell
+docker compose up --build -d
+docker compose exec api python -m app.manage_admin admin
+```
+
+The second command prompts for the password and its confirmation. The app's
+registration form creates standard User accounts. A server operator creates
+Admin accounts from the command above. Restarting the container retains
+catalogue and profile data in the `limoplay-data` volume.
+
+### Publish and verify catalogue changes
+
+1. Open **Danh mục**, then choose Video or Music. Add or edit a category, channel,
+   or playlist. Search by title or ID to find a saved entry.
+2. Choose **Lưu nháp** to save privately to your admin account. The published
+   catalogue still serves the previous revision.
+3. Choose **Xem trước và xuất bản**. Review the difference and which categories
+   appear on mobile, then confirm. A stale editor must reload the published
+   revision and reapply its intended edits.
+4. Connect the phone to the same backend and pull to refresh. Use **Lịch sử
+   xuất bản** to inspect an older version or restore it as a new revision.
+
+**Nguồn dữ liệu** covers the configured Latest-feed sources and shows retained
+data when an upstream refresh fails. **Sức khỏe hệ thống** shows a rolling
+15-minute view of the current backend process, in completed 30-second buckets.
+The p95 values are histogram estimates. Process metrics reset on restart.
+Catalogue drafts and history are stored in the same SQLite volume as the
+published catalogue.
+
+The mobile header uses the new Limo Play mark and Discover surfaces a
+**Tiếp tục** button after leaving an open article, track, video or playlist.
+Resume state lasts for the current app session. Refresh the native resources
+with Expo prebuild before building a release APK to pick up the launcher icon.
 
 ## Project Structure
 
@@ -40,7 +110,7 @@ limo-play/
 
 ### Step 1 — Install the Android APK on your phone
 
-1. Obtain `app-release.apk` (from `mobile/android/app/build/outputs/apk/release/app-release.apk` or the shared release file).
+1. Obtain the submitted ARM64 APK or build `app-release.apk` (from `mobile/android/app/build/outputs/apk/release/app-release.apk` or the shared release file).
 2. Transfer it to your Android phone (USB cable, Google Drive, etc.) and tap to install — or install via USB with **USB Debugging** enabled:
    ```powershell
    adb install ".\mobile\android\app\build\outputs\apk\release\app-release.apk"
@@ -180,8 +250,7 @@ If you prefer running the Python backend and Expo Go directly on Windows:
 
 For an in-place update, keep `vn.limoplay.entertainment`, use the signing
 keystore of the APK already installed, and set `android.versionCode` in
-`mobile/app.json` higher than the installed version. This revision uses
-`versionCode: 2` (version `1.0.1`). If you already have generated Android
+`mobile/app.json` higher than the installed version. The app configuration records the current release version. If you already have generated Android
 sources, also make sure the build's native version code has been updated.
 Use the same local signing configuration or the same EAS project and
 keystore used for the previous APK.
@@ -221,7 +290,7 @@ Run these checks from `limo-play/`:
 # Docker Compose configuration syntax
 docker compose config -q
 
-# Mobile TypeScript, unit tests (30 tests), and Android JS bundle export
+# Mobile TypeScript, unit tests (33 tests), and Android JS bundle export
 Push-Location .\mobile
 npm.cmd run typecheck
 npm.cmd test
@@ -230,7 +299,7 @@ npx.cmd --no-install expo export --platform android --output-dir dist-ci
 Remove-Item -Recurse -Force dist-ci
 Pop-Location
 
-# Backend pytest suite (31 tests) and event catalog validation
+# Backend pytest suite (39 tests) and event catalog validation
 Push-Location .\backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-tested.txt

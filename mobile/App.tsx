@@ -2,6 +2,10 @@ import { MediaTile } from './src/content/MediaTile';
 import { parsePairingLink } from './src/ui/pairing';
 import { matchesBudget, TimeBudget } from './src/content/duration';
 import { ServiceCategoryFooter, ServiceLauncherDock } from './src/content/ServiceLauncher';
+import { AccountProvider, useAccount } from './src/ui/AccountProvider';
+import { AccountPanel } from './src/ui/AccountPanel';
+import { ALL_CATEGORY, DEFAULT_CATALOG, NEWS_CATEGORIES, defaultCategory, musicCategory } from './src/ui/catalogOptions';
+import type { CatalogOptions } from './src/ui/catalogOptions';
 import { UiProvider, usePaletteStyles, useUi } from './src/ui/UiProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -17,11 +21,12 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { openBrowserAsync } from 'expo-web-browser';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { fetchFeed, getRuntimeApiUrl, testServerConnection } from './src/api';
+import { activeBaseUrl, fetchCatalogOptions, fetchFeed, isLocalBackendEnabled, testServerConnection } from './src/api';
 import { DEMO_FEED } from './src/demoData';
 import { HubApp } from './src/content/HubApp';
 import type { CatalogDestination, Destination } from './src/content/HubApp';
@@ -64,10 +69,8 @@ async function openProviderSearch(kind: 'youtube' | 'spotify', query: string) {
 
 type OpenContent = (item: MediaCard) => Promise<void>;
 
-type VideoCategoryFilter = 'all' | 'news' | 'esports' | 'sports';
-type NewsSourceFilter = 'all' | 'vnexpress' | 'thanhnien' | 'tuoitre';
 
-function buildWebsiteSearchUrl(kind: MediaType, query: string, newsSource: NewsSourceFilter = 'all'): { url: string; title: string } {
+function buildWebsiteSearchUrl(kind: MediaType, query: string, newsSource: string = 'all'): { url: string; title: string } {
   const trimmed = query.trim().replace(/\s+/g, ' ');
   if (/^https:\/\//i.test(trimmed)) {
     return { url: trimmed, title: trimmed };
@@ -88,7 +91,7 @@ function buildWebsiteSearchUrl(kind: MediaType, query: string, newsSource: NewsS
   return { url: `https://timkiem.vnexpress.net/?q=${keyword}`, title: `VnExpress: ${trimmed}` };
 }
 
-function matchesNewsSource(card: MediaCard, filter: NewsSourceFilter): boolean {
+function matchesNewsSource(card: MediaCard, filter: string): boolean {
   if (filter === 'all') return true;
   const host = card.webUrl.toLowerCase();
   if (filter === 'vnexpress') return host.includes('vnexpress.net');
@@ -96,7 +99,7 @@ function matchesNewsSource(card: MediaCard, filter: NewsSourceFilter): boolean {
   return host.includes('tuoitre.vn');
 }
 
-function matchesVideoCategory(card: MediaCard, filter: VideoCategoryFilter): boolean {
+function matchesVideoCategory(card: MediaCard, filter: string): boolean {
   if (filter === 'all') return true;
   if (card.category) return card.category === filter;
   return filter === 'news';
@@ -104,7 +107,13 @@ function matchesVideoCategory(card: MediaCard, filter: VideoCategoryFilter): boo
 
 function AppContent() {
   const styles = usePaletteStyles(baseStyles);
-  const { t, colors: palette, prefsReady, serverUrl, setServerUrl } = useUi();
+  const { width, fontScale } = useWindowDimensions();
+  const twoColumns = width >= 880 && fontScale <= 1.25;
+  const { t, language, colors: palette, prefsReady, serverUrl, setServerUrl } = useUi();
+  const profile = useAccount()?.profile;
+  const [catalogue, setCatalogue] = useState<{ server: string; options: CatalogOptions } | null>(null);
+  const activeServer = isLocalBackendEnabled() ? '' : activeBaseUrl();
+  const options = catalogue?.server === activeServer ? catalogue.options : DEFAULT_CATALOG;
   const [feed, setFeed] = useState(DEMO_FEED);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -119,8 +128,13 @@ function AppContent() {
   const topics = useTopicExplorer();
   const [latestOpen, setLatestOpen] = useState(false);
   const [budget, setBudget] = useState<TimeBudget>(null);
-  const [videoCategory, setVideoCategory] = useState<VideoCategoryFilter>('all');
-  const [newsSource, setNewsSource] = useState<NewsSourceFilter>('all');
+  const [selection, setSelection] = useState<{ kind: MediaType; id: string } | null>(null);
+  const saved = profile?.preferences;
+  const newsSource = defaultCategory(NEWS_CATEGORIES, selection?.kind === 'article' ? selection.id : saved?.news);
+  const videoCategory = defaultCategory(options.videoCategories, selection?.kind === 'youtube' ? selection.id : saved?.video);
+  const musicFilter = defaultCategory(options.musicCategories, selection?.kind === 'spotify' ? selection.id : saved?.music);
+  const clearSelection = useCallback(() => setSelection(null), []);
+  useEffect(clearSelection, [clearSelection, saved?.news, saved?.video, saved?.music]);
 
   function backFromDiscover() {
     if (!latestOpen) return topics.back();
@@ -129,15 +143,18 @@ function AppContent() {
   }
 
   const refresh = useCallback(async (force = false) => {
-    const server = getRuntimeApiUrl();
+    const server = isLocalBackendEnabled() ? '' : activeBaseUrl();
     if (pending.current?.server === server) return;
     const id = ++requestId.current;
     pending.current = { server, id };
     setRefreshing(true);
     try {
-      const next = await fetchFeed(force);
+      const [next, nextOptions] = await Promise.all([
+        fetchFeed(force), fetchCatalogOptions().catch(() => null),
+      ]);
       if (pending.current?.id !== id) return;
       setFeed(next);
+      if (nextOptions) setCatalogue({ server, options: nextOptions });
       setFetchFailed(false);
     } catch {
       if (pending.current?.id === id) setFetchFailed(true);
@@ -270,9 +287,6 @@ function AppContent() {
       );
     }
     const types = discover ? mediaTypes : [destination];
-    const summary = fetchFailed
-      ? t('Không kết nối được nguồn dữ liệu. Nhấn thử lại để tải lại.', 'Network interrupted or server unreachable. Tap Retry to reload.')
-      : t('Chọn thời lượng bên dưới nếu bạn đang bận rộn', 'Pick a time limit below for a quick break');
     const draft = discover ? '' : search.drafts[destination] ?? '';
     const result = discover ? undefined : search.results[destination];
     const searchDisabled = draft.trim().length < 2 || result?.status === 'loading';
@@ -298,45 +312,42 @@ function AppContent() {
         scrollEventThrottle={32}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(true); }} tintColor={palette.accentIcon} colors={['#406b31']} />}
       >
-        {discover && <ServiceLauncherDock onOpenService={(svc, url, title) => onOpenService(svc, url, title)} />}
-
-        <View style={styles.intro}>
+        <View style={[styles.intro, discover && styles.discoverHero]}>
           <Text accessibilityRole="header" style={styles.heading}>
-            {discover ? t('Hôm nay bạn muốn gì?', 'What would you like today?') : categoryTitle(destination)}
+            {discover ? t('Bạn có bao nhiêu phút?', 'How much time do you have?') : categoryTitle(destination)}
           </Text>
-          {!result && <Text accessibilityLiveRegion="polite" style={styles.subtitle}>{summary}</Text>}
-        </View>
-
-        <View style={styles.timeFilters}>
-          {([3, 5, 10] as const).map((minutes) => (
-            <View
-              key={minutes}
-              style={[
-                styles.timeChipWrap,
-                budget === minutes && { backgroundColor: palette.accent, borderColor: palette.accent },
-              ]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t(`${minutes} phút`, `${minutes} minutes`)}
-                accessibilityHint={t('Chạm lần nữa để bỏ lọc', 'Tap again to clear the filter')}
-                accessibilityState={{ selected: budget === minutes }}
-                onPress={() => setBudget((old) => (old === minutes ? null : minutes))}
-                android_ripple={{ color: palette.border, borderless: false }}
-                style={styles.timeChip}
+          {discover && <Text style={styles.subtitle}>{t('Chọn thời lượng để tìm tin, nhạc và video phù hợp.', 'Choose a time limit for news, music and video.')}</Text>}
+          <View style={styles.timeFilters}>
+            {([3, 5, 10] as const).map((minutes) => (
+              <View
+                key={minutes}
+                style={[
+                  styles.timeChipWrap,
+                  budget === minutes && { backgroundColor: palette.accent, borderColor: palette.accent },
+                ]}
               >
-                <Text style={{ color: budget === minutes ? palette.accentText : palette.text, fontWeight: '800', fontSize: 13 }}>
-                  {minutes} {t('phút', 'min')}
-                </Text>
-              </Pressable>
-            </View>
-          ))}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t(`${minutes} phút`, `${minutes} minutes`)}
+                  accessibilityHint={t('Chạm lần nữa để bỏ lọc', 'Tap again to clear the filter')}
+                  accessibilityState={{ selected: budget === minutes }}
+                  onPress={() => setBudget((old) => (old === minutes ? null : minutes))}
+                  android_ripple={{ color: palette.border, borderless: false }}
+                  style={styles.timeChip}
+                >
+                  <Text style={{ color: budget === minutes ? palette.accentText : palette.text, fontWeight: '800', fontSize: 13 }}>
+                    {minutes} {t('phút', 'min')}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          {budget !== null && (
+            <Text style={styles.subtitle}>
+              {t('Thời lượng đã biết; bài báo tính theo tóm tắt RSS. Chạm lại để bỏ lọc.', 'Known durations only; news uses RSS summary estimates. Tap again to clear.')}
+            </Text>
+          )}
         </View>
-        {budget !== null && (
-          <Text style={styles.subtitle}>
-            {t('Thời lượng đã biết; bài báo tính theo tóm tắt RSS. Chạm lại để bỏ lọc.', 'Known durations only; news uses RSS summary estimates. Tap again to clear.')}
-          </Text>
-        )}
 
         {fetchFailed && (
           <View style={styles.errorBox}>
@@ -385,27 +396,23 @@ function AppContent() {
 
         {onResume && resumeTitle && (
           <Pressable accessibilityRole="button" onPress={onResume} style={styles.topicEntry}>
-            <Text style={styles.subtitle}>{t('Tiếp tục', 'Continue')}</Text>
-            <Text numberOfLines={2} style={styles.subtitle}>{resumeTitle}</Text>
+            <Text style={styles.seeAllText}>{t('Tiếp tục ›', 'Continue ›')}</Text>
+            <Text numberOfLines={2} style={styles.resumeTitle}>{resumeTitle}</Text>
           </Pressable>
         )}
+        {discover && <ServiceLauncherDock onOpenService={onOpenService} />}
         {discover && (
-          <Pressable accessibilityRole="button" onPress={topics.show} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-            <Text style={styles.seeAllText}>{t('Chủ đề nổi bật ›', 'Featured topics ›')}</Text>
-            <Text style={styles.subtitle}>{t('Tìm tin, video và nhạc theo cùng một chủ đề', 'Find news, video and music for one topic')}</Text>
-          </Pressable>
-        )}
-        {discover && (
-          <Pressable accessibilityRole="button" onPress={() => setLatestOpen(true)} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-            <Text style={styles.seeAllText}>{t('Mới cập nhật ›', 'Latest updates ›')}</Text>
-            <Text style={styles.subtitle}>{t('Tin mới, video và nhạc từ các nguồn theo dõi', 'New items from followed sources')}</Text>
-          </Pressable>
-        )}
-        {discover && (
-          <Pressable accessibilityRole="button" onPress={() => onSelect('game')} style={({ pressed }) => [styles.topicEntry, pressed && styles.pressed]}>
-            <Text style={styles.seeAllText}>{t('Game · Xếp khối nhanh ›', 'Game · Quick Blocks ›')}</Text>
-            <Text style={styles.subtitle}>{t('Xem danh mục game chơi offline trên xe', 'Browse offline games')}</Text>
-          </Pressable>
+          <View style={styles.discoverActions}>
+            <Pressable accessibilityRole="button" onPress={topics.show} style={({ pressed }) => [styles.discoverAction, pressed && styles.pressed]}>
+              <Text style={styles.seeAllText}>{t('Chủ đề nổi bật ›', 'Featured topics ›')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => setLatestOpen(true)} style={({ pressed }) => [styles.discoverAction, pressed && styles.pressed]}>
+              <Text style={styles.seeAllText}>{t('Mới cập nhật ›', 'Latest updates ›')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => onSelect('game')} style={({ pressed }) => [styles.discoverAction, pressed && styles.pressed]}>
+              <Text style={styles.seeAllText}>{t('Game · Xếp khối nhanh ›', 'Game · Quick Blocks ›')}</Text>
+            </Pressable>
+          </View>
         )}
 
         {!discover && (
@@ -461,65 +468,27 @@ function AppContent() {
           </View>
         )}
 
-        {destination === 'youtube' && (
+        {!discover && (
           <View style={styles.filterRow}>
-            {([
-              ['all', t('Tất cả', 'All')],
-              ['news', t('Tin tức', 'News')],
-              ['esports', 'Esports'],
-              ['sports', t('Thể thao', 'Sports')],
-            ] as ReadonlyArray<[VideoCategoryFilter, string]>).map(([catId, label]) => (
-              <View
-                key={catId}
-                style={[
+            {[ALL_CATEGORY, ...(destination === 'article' ? NEWS_CATEGORIES :
+              destination === 'youtube' ? options.videoCategories : options.musicCategories)].map(choice => {
+              const selected = choice.id === (destination === 'article' ? newsSource :
+                destination === 'youtube' ? videoCategory : musicFilter);
+              return (
+                <View key={choice.id} style={[
                   styles.filterChipWrap,
-                  videoCategory === catId && { backgroundColor: palette.accent, borderColor: palette.accent },
-                ]}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: videoCategory === catId }}
-                  onPress={() => setVideoCategory(catId)}
-                  android_ripple={{ color: palette.border, borderless: false }}
-                  style={styles.filterChip}
-                >
-                  <Text style={[styles.filterChipText, videoCategory === catId && { color: palette.accentText }]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {destination === 'article' && (
-          <View style={styles.filterRow}>
-            {([
-              ['all', t('Tất cả', 'All')],
-              ['vnexpress', 'VnExpress'],
-              ['thanhnien', 'Thanh Niên'],
-              ['tuoitre', 'Tuổi Trẻ'],
-            ] as ReadonlyArray<[NewsSourceFilter, string]>).map(([srcId, label]) => (
-              <View
-                key={srcId}
-                style={[
-                  styles.filterChipWrap,
-                  newsSource === srcId && { backgroundColor: palette.accent, borderColor: palette.accent },
-                ]}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: newsSource === srcId }}
-                  onPress={() => setNewsSource(srcId)}
-                  android_ripple={{ color: palette.border, borderless: false }}
-                  style={styles.filterChip}
-                >
-                  <Text style={[styles.filterChipText, newsSource === srcId && { color: palette.accentText }]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              </View>
-            ))}
+                  selected && { backgroundColor: palette.accent, borderColor: palette.accent },
+                ]}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected }}
+                    onPress={() => setSelection({ kind: destination, id: choice.id })}
+                    android_ripple={{ color: palette.border, borderless: false }} style={styles.filterChip}>
+                    <Text style={[styles.filterChipText, selected && { color: palette.accentText }]}>
+                      {language === 'vi' ? choice.labelVi : choice.labelEn}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -532,11 +501,19 @@ function AppContent() {
               ? rawItems.filter((item) => matchesVideoCategory(item, videoCategory))
               : type === 'article'
                 ? rawItems.filter((item) => matchesNewsSource(item, newsSource))
-                : rawItems;
+                : rawItems.filter((item) => musicFilter === 'all' ||
+                  musicCategory(item.categoryId, item.category, item.badge) === musicFilter);
           const eligible = categoryFiltered.filter((item) => matchesBudget(item, budget));
           const visible = eligible.slice(0, discover ? 3 : 30);
-          const musicCharts = !discover && type === 'spotify' ? visible.filter((item) => item.category === 'playlist' || item.badge === 'TOP 100') : [];
-          const musicReleases = !discover && type === 'spotify' ? visible.filter((item) => item.category !== 'playlist' && item.badge !== 'TOP 100') : [];
+          const musicGroups = new Map<string, MediaCard[]>();
+          if (!discover && type === 'spotify') {
+            for (const item of visible) {
+              const id = musicCategory(item.categoryId, item.category, item.badge);
+              const group = musicGroups.get(id) ?? [];
+              group.push(item);
+              musicGroups.set(id, group);
+            }
+          }
           return (
             <View key={type} style={styles.section}>
               {discover && (
@@ -548,24 +525,21 @@ function AppContent() {
                 </View>
               )}
               {visible.length ? (
-                !discover && type === 'spotify' && musicCharts.length > 0 ? (
+                musicGroups.size > 0 ? (
                   <View style={{ gap: 12 }}>
-                    <Text style={styles.subGroupTitle}>{t('Bảng xếp hạng Top 100', 'Top 100 Charts')}</Text>
-                    <View style={styles.cards}>
-                      {musicCharts.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
-                    </View>
-                    {musicReleases.length > 0 && (
-                      <>
-                        <Text style={styles.subGroupTitle}>{t('Mới phát hành (cập nhật mỗi 12 giờ)', 'New Releases (updates every 12h)')}</Text>
-                        <View style={styles.cards}>
-                          {musicReleases.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
+                    {[...musicGroups].map(([id, cards]) => {
+                      const group = options.musicCategories.find(item => item.id === id);
+                      return (
+                        <View key={id} style={styles.cards}>
+                          {group && <Text style={styles.subGroupTitle}>{language === 'vi' ? group.labelVi : group.labelEn}</Text>}
+                          {cards.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} compactColumn={twoColumns} />)}
                         </View>
-                      </>
-                    )}
+                      );
+                    })}
                   </View>
                 ) : (
                   <View style={styles.cards}>
-                    {visible.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} />)}
+                    {visible.map((item) => <MediaTile key={item.id + item.imageUrl} item={item} onOpen={onOpen} compactColumn={twoColumns} />)}
                   </View>
                 )
               ) : (
@@ -590,6 +564,8 @@ function AppContent() {
         items={feed.sections.flatMap((section) => section.items)}
         renderCatalog={renderCatalog}
         onDiscoverBack={backFromDiscover}
+        onDestinationChange={clearSelection}
+        renderAccountPanel={(onOpen) => <AccountPanel catalog={options} onOpen={onOpen} />}
       />
     </SafeAreaView>
   );
@@ -604,7 +580,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <UiProvider>
-        <AppContent />
+        <AccountProvider>
+          <AppContent />
+        </AccountProvider>
       </UiProvider>
     </SafeAreaProvider>
   );
@@ -624,12 +602,16 @@ const baseStyles = StyleSheet.create({
   splashText: { fontSize: 13, fontWeight: '600', color: '#b7c7d6', textAlign: 'center' },
   scroll: { flex: 1 },
   page: { width: '100%', maxWidth: 1120, alignSelf: 'center', padding: 14, paddingBottom: 28, gap: 14 },
-  timeFilters: { flexDirection: 'row', gap: 8 },
-  timeChipWrap: { flex: 1, borderRadius: 11, backgroundColor: '#121c28', borderWidth: 1, borderColor: '#2b3b49', overflow: 'hidden' },
-  timeChip: { minHeight: 38, justifyContent: 'center', alignItems: 'center', borderRadius: 11 },
-  intro: { gap: 4 },
+  timeFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  timeChipWrap: { flex: 1, minWidth: 76, borderRadius: 11, backgroundColor: '#121c28', borderWidth: 1, borderColor: '#2b3b49', overflow: 'hidden' },
+  timeChip: { minHeight: 48, paddingHorizontal: 8, paddingVertical: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 11 },
+  intro: { gap: 8 },
+  discoverHero: { backgroundColor: "#24352d", padding: 18, borderRadius: 20, borderWidth: 1, borderColor: "#2b3b49" },
+  discoverActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  discoverAction: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 48, justifyContent: "center", borderRadius: 12, borderWidth: 1, backgroundColor: "#121c28", borderColor: "#2b3b49" },
+  resumeTitle: { fontSize: 15, fontWeight: "700", color: "#f1f5f9" },
   topicEntry: { minHeight: 52, justifyContent: 'center', gap: 3, padding: 12, backgroundColor: '#121c28', borderColor: '#2b3b49', borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
-  heading: { fontSize: 21, fontWeight: '800', color: '#f1f5f9' },
+  heading: { fontSize: 25, letterSpacing: -0.4, fontWeight: '800', color: '#f1f5f9' },
   subtitle: { fontSize: 12.5, color: '#b7c7d6', lineHeight: 18 },
   errorBox: {
     backgroundColor: '#121c28',

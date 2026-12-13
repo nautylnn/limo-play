@@ -13,6 +13,7 @@ export interface MediaCard {
   webUrl: string;
   badge: string;
   category?: string | null;
+  categoryId?: string | null;
   actionLabel: string;
 }
 

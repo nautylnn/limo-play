@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -16,7 +17,7 @@ import { useUi } from './UiProvider';
 
 const DEFAULT_DOCKER_SERVER = '192.168.1.25:8000';
 
-export function SettingsScreen({ onBack }: { onBack: () => void }) {
+export function SettingsScreen({ onBack, accountPanel }: { onBack: () => void; accountPanel?: ReactNode }) {
   const {
     colors: c,
     t,
@@ -123,6 +124,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           {t('Cài đặt ứng dụng', 'App Settings')}
         </Text>
 
+        {accountPanel}
         <View style={[styles.group, { backgroundColor: c.surface, borderColor: c.cardBorder }]}>
           <Pressable
             accessibilityRole="button"

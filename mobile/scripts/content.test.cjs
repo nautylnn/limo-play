@@ -489,6 +489,10 @@ test('Hub routes articles via unified InAppBrowser, fullscreen video, Android ba
     assert.equal(tree.root.findAllByType('Text').some(node => node.props.children === 'Danh sách nhạc tiếp theo'), false);
     assert.ok(tree.root.findByType('Video').props.source.html.includes(videoId), 'Music detail mounts embedded YouTube player');
     await act(async () => tree.root.findByType('Video').props.onMessage({ nativeEvent: { data: JSON.stringify({ type: 'position', value: 47.8 }) } }));
+    await act(async () => tab('Discover').props.onPress());
+    assert.equal(catalog.resumeTitle, 'Top #1 Track');
+    await act(async () => catalog.onResume());
+    assert.match(tree.root.findByType('Video').props.source.html, /start:47/);
     await act(async () => tab('Tin tức').props.onPress());
     await act(async () => action('Đọc tiếp bài gốc').props.onPress());
     assert.equal(tree.root.findByType('InAppBrowser').props.restoredOffset, 480);
@@ -1192,4 +1196,44 @@ test('Pairing links accept a LAN backend or trusted HTTPS origin and reject unre
   ]) assert.equal(parsePairingLink(link(target)), null, target);
   assert.equal(parsePairingLink(link('https://server.example.test') + '&server=duplicate'), null);
   assert.equal(parsePairingLink('otherapp://pair?server=https://server.example.test'), null);
+});
+
+test('Personalized filters keep valid choices and fall back to All when an admin hides a category', () => {
+  const { defaultCategory, musicCategory } = load('src/ui/catalogOptions.ts');
+  const choices = [{ id: 'esports', labelVi: 'Giải đấu', labelEn: 'Esports' }];
+  assert.equal(defaultCategory(choices, 'esports'), 'esports');
+  assert.equal(defaultCategory([], 'esports'), 'all');
+  assert.equal(defaultCategory(choices), 'all');
+  assert.equal(musicCategory('acoustic', 'playlist', 'PLAYLIST'), 'acoustic');
+  assert.equal(musicCategory(null, 'playlist', 'TOP 100'), 'charts');
+});
+
+test('Favorite control is available to signed-in users and does not open the media card', async () => {
+  const item = {
+    id: 'item-1', mediaType: 'youtube', title: 'Demo video', subtitle: 'Channel',
+    imageUrl: '', webUrl: 'https://www.youtube.com/watch?v=3fumBcKC6RE',
+  };
+  const favorites = [];
+  let profile = null;
+  let opened = 0;
+  const { MediaTile } = load('src/content/MediaTile.tsx', {
+    'react-native': { ...native, ActivityIndicator: 'ActivityIndicator', Image: 'Image' },
+    '../ui/AccountProvider': {
+      useAccount: () => ({ profile, busy: false, toggleFavorite: async card => { favorites.push(card.id); } }),
+      favoriteKey: card => card.mediaType + ':' + card.id,
+    },
+  });
+  const ui = () => React.createElement(MediaTile, { item, onOpen: async () => { opened++; } });
+  let tree;
+  try {
+    await act(async () => { tree = renderer.create(ui()); });
+    assert.equal(tree.root.findAllByType('Pressable').length, 1);
+    profile = { favorites: [item] };
+    await act(async () => tree.update(ui()));
+    const heart = tree.root.findAllByType('Pressable').find(node => node.props.accessibilityState.selected === true);
+    assert.equal(heart.props.accessibilityLabel, 'Bỏ yêu thích: Demo video');
+    await act(async () => heart.props.onPress());
+    assert.deepEqual(favorites, ['item-1']);
+    assert.equal(opened, 0);
+  } finally { if (tree) await act(async () => tree.unmount()); }
 });

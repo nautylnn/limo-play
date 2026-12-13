@@ -46,6 +46,10 @@ def test_latest_endpoint_keeps_previous_source_data_when_one_provider_fails(monk
             new_news = service.snapshot.sources[MediaType.ARTICLE]
             assert new_news.last_success_at == old_news.last_success_at
             assert new_news.items == old_news.items
+            diagnostics = service.diagnostics()
+            rss = [row for row in diagnostics["sources"] if row["group"] == "article"]
+            assert rss and all(row["status"] == "stale" and row["itemCount"] for row in rss)
+            assert all(row["lastSuccessAt"] and "://" not in row["label"] for row in rss)
 
     asyncio.run(run())
     monkeypatch.setattr(main, "latest_service", service)

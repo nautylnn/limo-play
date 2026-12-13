@@ -39,6 +39,9 @@ DEFAULT_NEWS_RSS_URLS = (
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    account_db_path: str = "data/limoplay.sqlite3"
+    allow_insecure_lan_auth: bool = False
+
     app_name: str = "Limo Play API"
     youtube_api_key: str | None = None
     youtube_query: str = "tin tức thời sự Việt Nam"

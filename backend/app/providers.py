@@ -218,6 +218,7 @@ async def enrich_article_durations(client: httpx.AsyncClient, cards: list[MediaC
 
 async def fetch_youtube_news_rss(
     client: httpx.AsyncClient, settings: Settings, *, limit: int | None = None,
+    configured_groups: list[tuple[str, str, list[str]]] | None = None,
 ) -> tuple[list[MediaCard], bool]:
     groups: list[tuple[str, str, list[str]]] = []
     for cat_id, badge, raw_channels in (
@@ -233,8 +234,10 @@ async def fetch_youtube_news_rss(
         if ids:
             groups.append((cat_id, badge, ids[:8]))
 
+    if configured_groups is not None:
+        groups = [(key, label, channels) for key, label, channels in configured_groups if channels]
     if not groups:
-        return youtube_demo(), True
+        return ([], False) if configured_groups is not None else (youtube_demo(), True)
 
     async def load_group(cat_id: str, badge: str, channel_ids: list[str]) -> list[MediaCard]:
         async def load_channel(channel_id: str) -> list[tuple[str, MediaCard]]:
@@ -264,15 +267,17 @@ async def fetch_youtube_news_rss(
         return ordered[: settings.youtube_items_per_category]
 
     group_lists = await asyncio.gather(*(load_group(c, b, ids) for c, b, ids in groups))
-    combined = _interleave_news(list(group_lists), limit if limit is not None else settings.youtube_items_per_category * 3)
+    combined = _interleave_news(list(group_lists), limit if limit is not None else settings.youtube_items_per_category * len(groups))
     if not combined:
-        return youtube_demo(), True
+        return ([], True) if configured_groups is not None else (youtube_demo(), True)
     if len(combined) <= 35:
         await enrich_youtube_watch_durations(client, combined)
     return combined, False
 
 
-async def fetch_ytm_pinned_playlists(client: httpx.AsyncClient) -> tuple[list[MediaCard], bool]:
+async def fetch_ytm_pinned_playlists(
+    client: httpx.AsyncClient, playlists: list[tuple[str, str, str]] | None = None,
+) -> tuple[list[MediaCard], bool]:
     async def load_one(card_id: str, title: str, playlist_id: str) -> tuple[MediaCard, bool]:
         image_url = f"https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=900&q=80"
         ok = False
@@ -302,7 +307,8 @@ async def fetch_ytm_pinned_playlists(client: httpx.AsyncClient) -> tuple[list[Me
         )
         return card, ok
 
-    results = await asyncio.gather(*(load_one(cid, title, pid) for cid, title, pid in PINNED_YTM_PLAYLISTS))
+    entries = PINNED_YTM_PLAYLISTS if playlists is None else playlists
+    results = await asyncio.gather(*(load_one(cid, title, pid) for cid, title, pid in entries))
     return [card for card, _ in results], any(ok for _, ok in results)
 
 
@@ -555,9 +561,10 @@ async def fetch_ytm_new_releases(client: httpx.AsyncClient, limit: int = 20) -> 
 
 async def fetch_youtube_music_rss(
     client: httpx.AsyncClient, settings: Settings, *, limit: int | None = None,
+    playlists: list[tuple[str, str, str]] | None = None,
 ) -> tuple[list[MediaCard], bool]:
     (pinned, pinned_ok), releases = await asyncio.gather(
-        fetch_ytm_pinned_playlists(client),
+        fetch_ytm_pinned_playlists(client) if playlists is None else fetch_ytm_pinned_playlists(client, playlists),
         fetch_ytm_new_releases(client, limit=20),
     )
 
@@ -595,7 +602,7 @@ async def fetch_youtube_music_rss(
             tracks = [card for _, card in sorted(merged.values(), key=lambda pair: pair[0], reverse=True)][:20]
 
     if not tracks and not pinned_ok:
-        return spotify_demo(), True
+        return (pinned, True) if playlists is not None else (spotify_demo(), True)
 
     await enrich_youtube_watch_durations(client, tracks[:20])
     target_limit = limit if limit is not None else max(settings.items_per_provider, 24)

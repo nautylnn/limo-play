@@ -2,11 +2,16 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 from ipaddress import IPv4Address, IPv4Network
 from urllib.parse import urlencode
+from time import monotonic
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 
+from .access import ServerMetrics, create_access_router
+from .account_store import AccountStore
 from .feed import FeedService
 from .latest import LatestFeed, LatestService
 from .models import FeedResponse, HealthResponse, MediaType, MusicPlaylistResponse, SearchResponse
@@ -17,13 +22,16 @@ from .streaming import router as streaming_router
 from .events import router as events_router
 
 settings = get_settings()
-feed_service = FeedService(settings)
+account_store = AccountStore(settings)
+metrics = ServerMetrics()
+feed_service = FeedService(settings, account_store)
 search_service = SearchService(settings)
 latest_service = LatestService(settings)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    account_store.initialize()
     latest_worker = asyncio.create_task(latest_service.run())
     reset_worker = asyncio.create_task(feed_service.run_periodic_reset(search_service.clear))
     try:
@@ -44,11 +52,31 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["*"],
 )
 app.include_router(streaming_router)
 app.include_router(events_router)
+app.include_router(create_access_router(settings, account_store, metrics, latest_service))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.startswith("/api/v1/auth/"):
+        return JSONResponse({"detail": "Invalid username or password format."}, status_code=422)
+    return await request_validation_exception_handler(request, error)
+
+
+@app.middleware("http")
+async def collect_metrics(request: Request, call_next):
+    started = monotonic()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        metrics.record(status, monotonic() - started, request.url.path)
 
 
 @app.get("/health", response_model=HealthResponse)

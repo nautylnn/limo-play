@@ -44,6 +44,8 @@ type Props = {
   onDiscoverBack?: () => boolean;
   onServerChange?: () => void;
   items?: MediaCard[];
+  renderAccountPanel?: (onOpen: (item: MediaCard) => Promise<void>) => ReactNode;
+  onDestinationChange?: (destination: Destination) => void;
 };
 
 type Selection = (Extract<ContentRoute, { kind: 'youtube' | 'article' }> | { kind: 'music'; item: MediaCard }) & {
@@ -74,7 +76,7 @@ const SHOW_THRESHOLD_PX = 44;
 const CHROME_COOLDOWN_MS = 280;
 const EXIT_WINDOW_MS = 2000;
 
-export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = [] }: Props) {
+export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = [], renderAccountPanel, onDestinationChange }: Props) {
   const styles = usePaletteStyles(baseStyles);
   const { t, colors: palette, language, darkMode, openMode, serverUrl } = useUi();
   const effectiveOpenMode = openMode ?? 'in_app';
@@ -159,6 +161,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
   const { width, height } = useWindowDimensions();
   const rail = width >= 840 || (width >= 600 && height < 480);
   const [destination, setDestination] = useState<Destination>('discover');
+  useEffect(() => { onDestinationChange?.(destination); }, [destination, onDestinationChange]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [activePlaylist, setActivePlaylist] = useState<PlaylistView | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<MediaCard[]>([]);
@@ -204,10 +207,12 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
       });
   }, []);
 
+  const mostRecentContent = useRef<Destination | null>(null);
   const remember = useCallback(() => {
     if (destination === 'discover' || destination === 'game') return;
     if (selection || activePlaylist) {
       checkpoints.current[destination] = { selection, playlist: activePlaylist, tracks: playlistTracks };
+      mostRecentContent.current = destination;
     }
   }, [activePlaylist, destination, playlistTracks, selection]);
 
@@ -339,7 +344,9 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
   }, [destination, loadPlaylistTracks, resetScrollTracker, selection, showChrome, t]);
 
   const overlayActive = settingsOpen || browser !== null;
-  const resume = destination !== 'discover' && destination !== 'game' ? checkpoints.current[destination] : undefined;
+  const resumeDestination = destination === 'discover' ? mostRecentContent.current : destination;
+  const resume = resumeDestination && resumeDestination !== 'game' && resumeDestination !== 'discover'
+    ? checkpoints.current[resumeDestination] : undefined;
   const resumeTitle = resume?.selection?.card.title ?? resume?.playlist?.title;
   const originalArticle = browser?.service === 'article' && browser.url === article?.item.webUrl ? browser.url : null;
 
@@ -358,7 +365,10 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
           onPageScroll={originalArticle ? (offset) => { webOffsets.current.set(originalArticle, offset); } : undefined}
         />
       ) : settingsOpen ? (
-        <SettingsScreen onBack={back} />
+        <SettingsScreen onBack={back} accountPanel={renderAccountPanel?.(async item => {
+          setSettingsOpen(false);
+          await open(item);
+        })} />
       ) : null}
 
       <View
@@ -595,7 +605,7 @@ export function HubApp({ renderCatalog, onDiscoverBack, onServerChange, items = 
               </ScrollView>
             ) : (
               destination !== 'game' && renderCatalog({ destination, onSelect: select, onOpen: open, onOpenService: openService, onScroll,
-                resumeTitle, onResume: resumeTitle ? () => select(destination, true) : undefined })
+                resumeTitle, onResume: resumeTitle && resumeDestination ? () => select(resumeDestination, true) : undefined })
             )}
           </View>
 

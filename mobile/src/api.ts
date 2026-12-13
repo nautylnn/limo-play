@@ -1,3 +1,4 @@
+import type { CatalogOptions } from './ui/catalogOptions';
 import { getDefaultLocalBackend } from './local/backend';
 import type {
   FeedResponse,
@@ -34,7 +35,7 @@ export function isLocalBackendEnabled(env?: Record<string, string | undefined>):
   return !apiUrl || apiUrl.toLowerCase() === 'local' || apiUrl.toLowerCase() === 'standalone';
 }
 
-function activeBaseUrl(): string {
+export function activeBaseUrl(): string {
   return getRuntimeServerUrl() || FALLBACK_API_URL;
 }
 
@@ -87,6 +88,10 @@ export async function testServerConnection(
 export function fetchFeed(refresh = false) {
   if (isLocalBackendEnabled()) return getDefaultLocalBackend().fetchFeed(refresh);
   return getJson<FeedResponse>(refresh ? '/api/v1/feed?refresh=true' : '/api/v1/feed');
+}
+
+export function fetchCatalogOptions() {
+  return isLocalBackendEnabled() ? Promise.resolve(null) : getJson<CatalogOptions>('/api/v1/catalog');
 }
 
 export function fetchTopicCatalog() {

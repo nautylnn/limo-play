@@ -27,3 +27,5 @@ dist-test/
 *.p12
 *.key
 credentials.json
+
+/backend/data/

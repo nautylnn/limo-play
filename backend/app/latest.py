@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -128,6 +129,7 @@ class LatestService:
         }
         self._cache: dict[tuple[MediaType, str], tuple[datetime, list[LatestItem]]] = {}
         self._spotify_retry_at = 0.0
+        self._target_ok: dict[tuple[MediaType, str], bool] = {}
         self.snapshot = LatestFeed(
             poll_seconds=settings.latest_poll_seconds,
             sources={
@@ -135,6 +137,25 @@ class LatestService:
                 for kind, ids in self.targets.items()
             },
         )
+
+    def diagnostics(self) -> dict:
+        now = datetime.now(timezone.utc)
+        rows = []
+        for kind, targets in self.targets.items():
+            group = self.snapshot.sources[kind]
+            for target in targets:
+                key = (kind, target)
+                cache = self._cache.get(key)
+                success = self._target_ok.get(key)
+                state = "ready" if success else "stale" if cache else "error" if success is False else group.status
+                updated_at, items = cache if cache else (None, [])
+                rows.append({
+                    "group": kind.value, "label": urlsplit(target).hostname if kind == MediaType.ARTICLE else target,
+                    "status": state, "lastSuccessAt": updated_at,
+                    "ageSeconds": int((now - updated_at).total_seconds()) if updated_at else None,
+                    "itemCount": len(items),
+                })
+        return {"checkedAt": self.snapshot.checked_at, "pollSeconds": self.snapshot.poll_seconds, "sources": rows}
 
     async def run(self):
         async with httpx.AsyncClient(timeout=self.settings.provider_timeout_seconds, follow_redirects=True) as client:
@@ -161,6 +182,8 @@ class LatestService:
                     token = await fetch_spotify_token(client, self.settings)
                 except (httpx.HTTPError, ValueError, KeyError) as error:
                     self._record_failure(kind, error)
+                    for target in ids:
+                        self._target_ok[(kind, target)] = False
                 else:
                     # Stop the batch on 429 so remaining artists respect Retry-After.
                     for target in ids:
@@ -209,7 +232,9 @@ class LatestService:
                 items = parse_spotify_releases(response.json())
         except (httpx.HTTPError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError) as error:
             self._record_failure(kind, error)
+            self._target_ok[(kind, target)] = False
             return False
+        self._target_ok[(kind, target)] = True
         self._cache[(kind, target)] = (datetime.now(timezone.utc), items)
         return True
 

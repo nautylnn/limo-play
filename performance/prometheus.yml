@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 2s
+  scrape_timeout: 1s
+scrape_configs:
+  - job_name: network
+    static_configs:
+      - targets: ["networkstats:9109"]
+  - job_name: containers
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'container_cpu_usage_seconds_total|container_memory_working_set_bytes'
+        action: keep
+      - source_labels: [id]
+        regex: '.*docker[/-]([a-f0-9]{12}).*'
+        target_label: cid
+      - source_labels: [cid]
+        regex: '.+'
+        action: keep

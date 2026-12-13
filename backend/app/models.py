@@ -29,6 +29,7 @@ class MediaCard(CamelModel):
     web_url: str
     badge: str
     category: str | None = None
+    category_id: str | None = None
     action_label: str
 
 

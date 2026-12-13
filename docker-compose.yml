@@ -6,9 +6,16 @@ services:
     env_file:
       - path: ./backend/.env
         required: false
+    environment:
+      ACCOUNT_DB_PATH: /app/data/limoplay.sqlite3
+    volumes:
+      - limoplay-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
     restart: unless-stopped
+
+volumes:
+  limoplay-data:

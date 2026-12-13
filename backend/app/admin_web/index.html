@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Limo Play · Quản trị</title>
+  <link rel="icon" type="image/png" href="/admin/logo.png">
+  <link rel="stylesheet" href="/admin/style.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand"><img class="brand-mark" src="/admin/logo.png" alt="" width="36" height="36"><strong>Limo Play</strong></div>
+    <div class="actions"><span id="identity"></span><button id="logout" type="button" hidden>Đăng xuất</button></div>
+  </header>
+  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+  <main>
+    <section id="login-panel" class="panel login-panel">
+      <h1>Đăng nhập quản trị</h1>
+      <form id="login">
+        <label>Tên tài khoản<input name="username" required autocomplete="username" maxlength="32"></label>
+        <label>Mật khẩu<input name="password" type="password" required autocomplete="current-password" maxlength="128"></label>
+        <button class="primary" type="submit">Đăng nhập</button>
+      </form>
+    </section>
+    <div id="workspace" class="workspace" hidden>
+      <nav class="sidebar" aria-label="Quản trị">
+        <button data-page="overview" aria-current="page">Tổng quan</button>
+        <button data-page="editor">Danh mục</button>
+        <button data-page="sources">Nguồn dữ liệu</button>
+        <button data-page="health">Sức khỏe hệ thống</button>
+        <button data-page="history">Lịch sử xuất bản</button>
+      </nav>
+      <div class="workspace-main">
+        <section id="overview" class="page">
+          <div class="section-head"><h1>Tổng quan</h1><button id="refresh-overview">Làm mới</button></div>
+          <dl id="overview-metrics" class="metrics"></dl>
+          <section class="panel"><h2>Thay đổi gần nhất</h2><ul id="recent" class="recent"></ul></section>
+        </section>
+        <section id="editor" class="page" hidden>
+          <div class="section-head"><h1>Danh mục</h1><span id="draft-status" class="pill"></span></div>
+          <div class="panel editor-tools">
+            <div class="actions">
+              <button id="reload">Tải bản đã xuất bản</button>
+              <button id="discard">Bỏ nháp</button>
+              <button id="save-draft">Lưu nháp</button>
+              <button id="preview" class="primary">Xem trước và xuất bản</button>
+            </div>
+            <div class="actions">
+              <label>Loại nội dung<select id="catalog-kind"><option value="video">Video</option><option value="music">Nhạc</option><option value="news">Tin tức</option></select></label>
+              <label>Tìm danh mục hoặc nguồn<input type="search" id="catalog-search" placeholder="Tên hoặc ID"></label>
+              <label>Hiển thị<select id="catalog-filter"><option value="all">Tất cả</option><option value="enabled">Đang bật</option><option value="disabled">Đang ẩn</option></select></label>
+            </div>
+          </div>
+          <div id="catalog"></div>
+        </section>
+        <section id="sources" class="page" hidden>
+          <div class="section-head"><h1>Nguồn dữ liệu</h1><button id="refresh-sources">Làm mới trạng thái</button></div>
+          <section class="panel">
+            <p id="source-checked" class="muted"></p>
+            <div class="table-scroll"><table><thead><tr><th>Nguồn</th><th>Loại</th><th>Trạng thái</th><th>Thành công gần nhất</th><th>Tuổi dữ liệu</th><th>Số mục</th></tr></thead><tbody id="sources-body"></tbody></table></div>
+          </section>
+        </section>
+        <section id="health" class="page" hidden>
+          <div class="section-head"><h1>Sức khỏe hệ thống</h1><button id="refresh-metrics">Làm mới</button></div>
+          <dl id="metrics" class="metrics"></dl>
+          <section class="panel">
+            <h2>Kiểm thử hiệu năng</h2>
+            <p class="muted">Môi trường thử nghiệm riêng trên laptop chạy Docker. Đăng nhập Grafana để chọn lần chạy và so sánh độ trễ P95, tỷ lệ lỗi và lưu lượng.</p>
+            <a class="performance-link" href="http://localhost:3000/d/limo-load" target="_blank" rel="noopener noreferrer">Xem lịch sử kiểm thử ↗</a>
+          </section>
+          <section class="panel">
+            <div class="section-head">
+              <div><h2>15 phút gần nhất</h2><p class="muted">Các khoảng 30 giây đã kết thúc. Số liệu của tiến trình backend hiện tại.</p></div>
+              <label>Nhóm API<select id="metric-group">
+                <option value="all">Tất cả</option><option value="feed">Feed</option><option value="search">Tìm kiếm</option>
+                <option value="content">Nội dung</option><option value="account">Tài khoản</option><option value="other">Khác</option>
+              </select></label>
+            </div>
+            <div id="charts" class="charts"></div>
+          </section>
+        </section>
+        <section id="history" class="page" hidden>
+          <div class="section-head"><h1>Lịch sử xuất bản</h1><button id="refresh-history">Làm mới</button></div>
+          <div class="panel table-scroll"><table><thead><tr><th>Phiên bản</th><th>Hành động</th><th>Admin</th><th>Thời điểm</th><th></th></tr></thead><tbody id="history-body"></tbody></table>
+          <button id="older-history" hidden>Xem cũ hơn</button></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="section-head"><h2 id="dialog-title"></h2><button id="dialog-close">Đóng</button></div>
+    <p id="dialog-status" class="muted" role="status"></p>
+    <div id="dialog-body"></div>
+    <div id="dialog-actions" class="actions dialog-actions"></div>
+  </dialog>
+</body>
+</html>

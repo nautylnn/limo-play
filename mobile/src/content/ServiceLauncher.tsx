@@ -249,6 +249,8 @@ const baseStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   modePill: {
+    minHeight: 48,
+    justifyContent: "center",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,

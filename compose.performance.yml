@@ -1,0 +1,63 @@
+services:
+  api:
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/load-fixture')"]
+      interval: 2s
+      retries: 30
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    cgroup: host
+    command: ["--housekeeping_interval=2s","--allow_dynamic_housekeeping=false"]
+    volumes:
+      - /sys:/sys:ro
+      - /proc:/rootfs/proc:ro
+  networkstats:
+    build: ./backend
+    command: ["python","/network.py"]
+    cgroup: host
+    read_only: true
+    cap_drop: ["ALL"]
+    volumes:
+      - /proc:/hostproc:ro
+      - ./performance/network.py:/network.py:ro
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.path=/prometheus","--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./performance/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - performance-prom:/prometheus
+  influx:
+    image: influxdb:1.8.10
+    environment:
+      INFLUXDB_DB: k6
+      INFLUXDB_REPORTING_DISABLED: "true"
+    volumes:
+      - performance-data:/var/lib/influxdb
+    healthcheck:
+      test: ["CMD","influx","-execute","SHOW DATABASES"]
+      interval: 3s
+      retries: 20
+  grafana:
+    image: grafana/grafana:12.3.1
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: "${LP_GRAFANA_PASSWORD:?Run scripts/Performance.ps1}"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - performance-ui:/var/lib/grafana
+      - ./performance/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./performance/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./performance/dashboard.json:/var/lib/limoplay/dashboard.json:ro
+    depends_on:
+      influx:
+        condition: service_healthy
+  k6:
+    image: grafana/k6:1.2.3
+    profiles: ["runner"]
+    volumes: ["./performance/test.js:/test.js:ro"]
+    command: ["run","--out","influxdb=http://influx:8086/k6","/test.js"]
+volumes:
+  performance-prom:
+  performance-data:
+  performance-ui:

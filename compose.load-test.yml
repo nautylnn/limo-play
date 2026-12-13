@@ -1,0 +1,15 @@
+services:
+  api:
+    build: ./backend
+    command: ["python", "/app/load_fixture.py"]
+    ports:
+      - "127.0.0.1:18000:8000"
+    environment:
+      LOAD_PROVIDER_DELAY_MS: "${LOAD_PROVIDER_DELAY_MS:-15}"
+      ACCOUNT_DB_PATH: /tmp/limoplay-load.sqlite3
+      ALLOW_INSECURE_LAN_AUTH: "true"
+      VNEXPRESS_RSS_URL: ""
+      LATEST_YOUTUBE_CHANNELS: ""
+      LATEST_YOUTUBE_MUSIC_CHANNELS: ""
+    volumes:
+      - ./backend/tests/load_fixture.py:/app/load_fixture.py:ro

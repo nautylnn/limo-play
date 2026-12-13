@@ -1,0 +1,489 @@
+{
+  "uid": "limo-load",
+  "title": "Limo Play • Lịch sử kiểm thử",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "10s",
+  "templating": {
+    "list": [
+      {
+        "name": "run",
+        "label": "Lần chạy",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "lp-load"
+        },
+        "query": "SHOW TAG VALUES FROM \"lp_requests\" WITH KEY = \"run_id\" WHERE $timeFilter",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "cid",
+        "type": "query",
+        "label": "Docker ID",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "lp-prom"
+        },
+        "query": "label_values(container_memory_working_set_bytes, cid)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Lịch sử • Tổng yêu cầu",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id",
+          "query": "SELECT sum(value) FROM \"lp_requests\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 2,
+      "title": "Tỷ lệ lỗi • dưới 1%",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id",
+          "query": "SELECT mean(value)*100 FROM \"lp_error\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 3,
+      "title": "P95 toàn bộ API",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id",
+          "query": "SELECT percentile(value,95) FROM \"lp_latency\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 4,
+      "title": "P95 theo API",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id • $tag_route",
+          "query": "SELECT percentile(value,95) FROM \"lp_latency\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\", \"route\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 5,
+      "title": "Tỷ lệ lỗi theo API",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id • $tag_route",
+          "query": "SELECT mean(value)*100 FROM \"lp_error\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\", \"route\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 1,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 6,
+      "title": "Yêu cầu mỗi giây",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id",
+          "query": "SELECT sum(value) FROM \"lp_requests\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY time(1s), \"run_id\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Người dùng đồng thời",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_run_id",
+          "query": "SELECT max(value) FROM \"vus\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY time(1s), \"run_id\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "CPU • 100% = 1 core",
+      "description": "Chọn Docker ID trong mã lần chạy và khoảng thời gian tương ứng. Các panel này lọc độc lập với Run ID.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lp-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (cid) (rate(container_cpu_usage_seconds_total{cid=~\"$cid\"}[10s])) * 100",
+          "legendFormat": "{{cid}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "title": "RAM • working set",
+      "description": "Chọn Docker ID trong mã lần chạy và khoảng thời gian tương ứng. Các panel này lọc độc lập với Run ID.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lp-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "container_memory_working_set_bytes{cid=~\"$cid\"}",
+          "legendFormat": "{{cid}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "Network • RX",
+      "description": "Chọn Docker ID trong mã lần chạy và khoảng thời gian tương ứng. Các panel này lọc độc lập với Run ID.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lp-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(lp_rx_bytes_total{cid=~\"$cid\"}[10s])",
+          "legendFormat": "{{cid}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "title": "Network • TX",
+      "description": "Chọn Docker ID trong mã lần chạy và khoảng thời gian tương ứng. Các panel này lọc độc lập với Run ID.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lp-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(lp_tx_bytes_total{cid=~\"$cid\"}[10s])",
+          "legendFormat": "{{cid}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
