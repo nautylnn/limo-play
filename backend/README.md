@@ -22,3 +22,15 @@ Open the [isolated lab](../performance/README.md) separately for Grafana. Its lo
 ## Maintenance
 
 Use docker compose logs --tail 80 api to diagnose failures. Use docker compose stop api to pause. Keep the limoplay-data volume for account and catalogue persistence. Review app/access.py, app/account_store.py, app/catalog_management.py, app/admin_web and tests/test_access.py. For local tests see [verification](../README.md#automated-verification).
+
+## Video duration lookup
+
+For the RSS video feed, the backend deduplicates missing video IDs per request and reuses known durations for up to six hours in a process-local cache of up to 2,048 IDs. Restarting the API clears this cache. With a YouTube key, the backend requests up to 50 IDs per API call. Without a key, or for unresolved IDs, it checks watch-page metadata with up to eight concurrent probes per lookup. API-confirmed live and upcoming videos skip fallback.
+
+The five-second enrichment budget applies to the duration step only. A partial response keeps the cards available for unfiltered browsing. Provider HTML changes, slow responses and unavailable metadata can reduce coverage. Never treat an unknown length as zero.
+
+The historical report covers 39 backend tests. The current suite includes three additional cases in [test_video_durations.py](tests/test_video_durations.py) covering 60-card feeds with and without a simulated API key, batching, cache reuse, live and upcoming content, and failed probes. From the backend directory with test dependencies installed, run:
+
+```powershell
+python -m pytest tests/test_video_durations.py -q
+```

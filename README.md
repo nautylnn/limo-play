@@ -41,7 +41,7 @@ APK SHA-256: `BEFB14E69F85977F4F02481AC90B1157E9762DB64FEE978C1AFA368BF0FF7736`
 - **Figma-Aligned Dark & Light UI:** `#18191a` / `#242526` dark mode and `#f0f2f5` / `#ffffff` light mode with `#c6f36c` lime accents, Dark/Light/System theme persistence, and **Vietnamese / English** language switching. Native websites respect each provider's own theme (e.g., news sites remain light; YouTube syncs with the app's Dark/Light setting).
 - **Branded Dark Launch & Loading Screen:** Opens on a `#18191a` splash and loading screen while initial content loads (no white flash).
 - **30 News Articles (3 Top Homepage Stories + 27 Newest):** Combines the lead story from VnExpress, Thanh Niên, and Tuổi Trẻ homepages with the newest RSS articles, refreshed every **5 minutes** (`300s`), with Docker-estimated reading times.
-- **3-Category YouTube Feed (9 Channels + Filter):** Pulls latest videos from **News** (VTV24, Thanh Niên, Tuổi Trẻ), **Esports** (LoL Esports, Liên Quân Mobile eSports-Garena, VALORANT Champions Tour), and **Sports** (Kplus Sports, TV360 Thể Thao, VTVcab - On Champions League), with in-app category filter pills and 90° auto-landscape fullscreen video playback.
+- **YouTube video feed:** News, Esports and Sports are default categories. Administrators can publish additional categories and channels. [Verify video time filters](#video-time-filters).
 - **YouTube Music Charts, In-App Player & New Releases (12-Hour Reset):** Features **Daily Top 100 Global** and **Daily Top 100 Vietnam** at the top (tapping either loads all 100 ranked `#1–#100` songs in rank order without extra unrelated videos) plus live **New Releases** from `music.youtube.com/new_releases`, refreshed every **12 hours** (`43200s`). Tapping any song plays it directly inside the app via the embedded official YouTube player with **Previous / Next** and auto-advance controls (plus one-tap **Play on in-app YT Music** fallback for label-restricted tracks).
 - **3 / 5 / 10-Minute Time Filter:** Filter Discover and category lists to fit short trips.
 - **Instant Website Search Popup:** Searching in News, Music, or Video pops open the corresponding provider search page inside the unified in-app browser (or external app).
@@ -155,7 +155,7 @@ docker compose up --build
 
 The FastAPI server starts on port `8000` with **zero `.env` or API key setup required** and serves:
 - **30 News Articles** (3 top homepage stories + 27 newest RSS stories across VnExpress, Thanh Niên, and Tuổi Trẻ + reading-time estimation, `300s` auto-reset)
-- **3-Category YouTube Video Feed** (latest from 9 News, Esports, and Sports channels + video duration estimation)
+- **YouTube channel feeds** with duration lookup for the published RSS catalogue
 - **YouTube Music Charts & New Releases** (**Daily Top 100 Global**, **Daily Top 100 Vietnam** with full 100-track ranked API `/api/v1/music/playlist/{playlist_id}`, and live **New Releases** with `43200s` 12-hour reset)
 
 Verify in your computer's browser:
@@ -224,7 +224,7 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 | **Launch screen** | Open the app from cold start | Dark `#18191a` splash with lime `L` badge followed by dark loading view while content loads |
 | **Discover & OS Dock** | Inspect top of **Discover** | OS-style **VnExpress**, **Thanh Niên**, **Tuổi Trẻ**, **YouTube**, and **YouTube Music** launcher icons + quick **In-app browser / Phone apps** toggle pill; 3 items per category below |
 | **Time filter** | Tap `3 min`, `5 min`, `10 min` on Discover/News/Music/Video | Filters items within duration budget (using Docker reading-time & video/track length); tap again to clear |
-| **Category feeds & Top 100 playlists** | Open **News**, **Music**, or **Video** | News shows 30 articles (3 homepage leads + 27 newest); Video offers `All / News / Esports / Sports` filters; Music pins **Daily Top 100 Global** and **Daily Top 100 Vietnam** (tapping loads all 100 ranked `#1–#100` songs without extra recommendations) above live **New Releases** |
+| **Category feeds & Top 100 playlists** | Open **News**, **Music**, or **Video** | News shows 30 articles (3 homepage leads + 27 newest); Video offers All and enabled video categories; Music pins **Daily Top 100 Global** and **Daily Top 100 Vietnam** (tapping loads all 100 ranked `#1–#100` songs without extra recommendations) above live **New Releases** |
 | **Search & Direct Links** | Search keywords or paste a `vnexpress.net`, `thanhnien.vn`, `tuoitre.vn`, `youtu.be`, or `music.youtube.com` link | Search opens the website search popup (or filters local results); direct pasted links open without API keys |
 | **In-App Browser & Sign-In** | Tap **Read original**, **YouTube**, or **YT Music** (with `In-app browser` active) | Opens inside Limo Play's unified WebView toolbar (`←`, `→`, `↻`, `↗`, `✕`); cookies/storage persist login across sessions; news stays light and YouTube syncs Light/Dark setting |
 | **Android Back Flow** | Press hardware Back inside WebView, detail/playlist views, category tabs, or Discover | WebView goes back a page before closing to exact view; track detail backs to its Top 100 playlist → Music tab; Video/News detail backs to its category tab → Discover → *"Press back again to exit"* → exits |
@@ -236,11 +236,21 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 
 ---
 
+### Video time filters
+
+The Docker backend now checks video durations even when the RSS feed contains more than 35 cards. After pulling this fix, run `docker compose up -d --build --wait api` once from the repository root. The installed APK works unchanged. Later channel edits only require publishing in Admin and refreshing the phone.
+
+1. Connect the phone to the Docker server, refresh Discover, then open **Video → All**. Clear any search and active time chip.
+2. Select **3**, **5**, then **10 minutes**. Each selection includes videos up to and including 180, 300 or 600 seconds respectively. The category and time filters apply together.
+3. Tap the active chip again to clear it. Videos without a confirmed duration and live streams can appear in the unfiltered list. An empty filtered category can be valid if all clips are longer than the time limit or have no usable duration.
+
+If every category is empty with a time chip selected, inspect `http://localhost:8000/api/v1/feed` on the laptop. In the YouTube section check `durationSeconds` and `isLive`. Refresh again if the first request returned partial metadata. See [backend diagnostics and tests](backend/README.md#video-duration-lookup).
+
 ## Optional Provider API Keys (`backend/.env`)
 
-Without API keys, Docker already serves live VnExpress RSS, live YouTube News channel feeds, and 10 popular Spotify items. To also enable **live keyword search** via YouTube Data API v3 and Spotify Web API on your Docker server:
+The RSS video feed works without a YouTube key. An optional `YOUTUBE_API_KEY` enables batched duration lookups for configured RSS feeds. For provider-backed search, configure only the credentials for the services you use.
 
-1. Copy `backend/.env.example` to `backend/.env`.
+1. If `backend/.env` does not exist, copy `backend/.env.example` to it.
 2. Fill in `YOUTUBE_API_KEY`, `SPOTIFY_CLIENT_ID`, and `SPOTIFY_CLIENT_SECRET` (plus optional `YOUTUBE_NEWS_CHANNELS`, `VNEXPRESS_RSS_URL`, `CACHE_TTL_SECONDS`).
 3. Restart Docker:
    ```powershell
@@ -323,7 +333,7 @@ npx.cmd --no-install expo export --platform android --output-dir dist-ci
 Remove-Item -Recurse -Force dist-ci
 Pop-Location
 
-# Backend pytest suite (39 tests) and event catalog validation
+# Backend pytest suite (42 tests) and event catalog validation
 Push-Location .\backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-tested.txt

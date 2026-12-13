@@ -1,11 +1,14 @@
-import base64
 import asyncio
+import base64
 import html
+import json
 import re
 import xml.etree.ElementTree as ET
+from collections import OrderedDict
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from hashlib import sha1
+from time import monotonic
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -33,7 +36,6 @@ TOP_HEADLINE_RE = re.compile(
     r'<h[123][^>]*>\s*<a[^>]+href=["\']([^"\']+(?:\.html|\.htm))["\'][^>]*>(.*?)</a>',
     re.IGNORECASE | re.DOTALL,
 )
-YT_LENGTH_RE = re.compile(r'"lengthSeconds"\s*:\s*"(\d+)"')
 YT_IS_LIVE_RE = re.compile(r'"isLive"\s*:\s*true')
 WATCH_UA = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
@@ -129,9 +131,57 @@ def _youtube_video_id_from_card(card: MediaCard) -> str | None:
     return None
 
 
+# Process-local, bounded by video ID so category edits can reuse known lengths.
+_video_lengths: OrderedDict[str, tuple[float, float]] = OrderedDict()
+
+
+async def enrich_feed_durations(client: httpx.AsyncClient, settings: Settings, cards: list[MediaCard]) -> None:
+    pending: dict[str, MediaCard] = {}
+    now = monotonic()
+    for card in cards:
+        vid = _youtube_video_id_from_card(card)
+        if not vid or card.is_live or card.duration_seconds is not None:
+            continue
+        cached = _video_lengths.get(vid)
+        if cached and cached[0] > now:
+            card.duration_seconds = cached[1]
+            _video_lengths.move_to_end(vid)
+        else:
+            pending.setdefault(vid, card)
+    if not pending:
+        return
+
+    async def resolve():
+        blocked = set()
+        if settings.youtube_api_key:
+            ids = list(pending)
+            for start in range(0, len(ids), 50):
+                batch = ids[start:start + 50]
+                blocked.update(await enrich_youtube(client, settings, [pending[v] for v in batch]))
+        await enrich_youtube_watch_durations(client, [c for v, c in pending.items() if v not in blocked])
+
+    try:
+        # Return partial results before the phone's 11s feed deadline.
+        async with asyncio.timeout(5):
+            await resolve()
+    except TimeoutError:
+        pass
+    for vid, card in pending.items():
+        if card.duration_seconds and not card.is_live:
+            _video_lengths[vid] = (monotonic() + 21600, card.duration_seconds)
+            _video_lengths.move_to_end(vid)
+            if len(_video_lengths) > 2048:
+                _video_lengths.popitem(last=False)
+    for card in cards:
+        original = pending.get(_youtube_video_id_from_card(card))
+        if original and not card.is_live and card.duration_seconds is None:
+            card.duration_seconds, card.is_live = original.duration_seconds, original.is_live
+
+
+
 async def enrich_youtube_watch_durations(client: httpx.AsyncClient, cards: list[MediaCard]) -> None:
     """Estimate duration & live state directly from YouTube watch HTML without an API key."""
-    targets = [(card, _youtube_video_id_from_card(card)) for card in cards if card.duration_seconds is None]
+    targets = [(card, _youtube_video_id_from_card(card)) for card in cards if card.duration_seconds is None and not card.is_live]
     targets = [(card, vid) for card, vid in targets if vid]
     if not targets:
         return
@@ -149,15 +199,27 @@ async def enrich_youtube_watch_durations(client: httpx.AsyncClient, cards: list[
                 if resp.status_code != 200:
                     return
                 body = resp.text
-                if YT_IS_LIVE_RE.search(body):
-                    card.is_live = True
-                    card.duration_seconds = None
-                    return
-                match = YT_LENGTH_RE.search(body)
-                if match:
-                    secs = int(match.group(1))
-                    if secs > 0:
-                        card.duration_seconds = float(secs)
+                details = re.search(r'"videoDetails"\s*:\s*(?=\{)', body)
+                if details:
+                    info, _ = json.JSONDecoder().raw_decode(body, details.end())
+                    if info.get("videoId") != video_id:
+                        return
+                    if info.get("isLive") or info.get("isUpcoming") or '"isUpcoming":true' in body:
+                        card.is_live = bool(info.get("isLive"))
+                        return
+                    seconds = int(info.get("lengthSeconds") or 0)
+                else:
+                    card.is_live = bool(YT_IS_LIVE_RE.search(body))
+                    if card.is_live or '"isUpcoming":true' in body:
+                        return
+                    meta = re.search(r'itemprop="duration"\s+content="([^"]+)"', body)
+                    seconds = youtube_duration(meta.group(1)) if meta else None
+                    if not seconds:
+                        lengths = re.findall(r'"lengthSeconds"\s*:\s*"(\d+)"', body)
+                        if len(lengths) == 1:
+                            seconds = int(lengths[0])
+                if seconds and seconds > 0:
+                    card.duration_seconds = float(seconds)
             except (httpx.HTTPError, ValueError, TimeoutError):
                 pass
 
@@ -270,8 +332,7 @@ async def fetch_youtube_news_rss(
     combined = _interleave_news(list(group_lists), limit if limit is not None else settings.youtube_items_per_category * len(groups))
     if not combined:
         return ([], True) if configured_groups is not None else (youtube_demo(), True)
-    if len(combined) <= 35:
-        await enrich_youtube_watch_durations(client, combined)
+    await enrich_feed_durations(client, settings, combined)
     return combined, False
 
 
@@ -618,9 +679,10 @@ def youtube_duration(value: str) -> int | None:
     return total or None
 
 
-async def enrich_youtube(client: httpx.AsyncClient, settings: Settings, cards: list[MediaCard]) -> None:
+async def enrich_youtube(client: httpx.AsyncClient, settings: Settings, cards: list[MediaCard]) -> set[str]:
+    blocked: set[str] = set()
     if not cards or not settings.youtube_api_key:
-        return
+        return blocked
     try:
         async with asyncio.timeout(1.5):
             response = await client.get("https://www.googleapis.com/youtube/v3/videos", params={
@@ -632,12 +694,15 @@ async def enrich_youtube(client: httpx.AsyncClient, settings: Settings, cards: l
         for card in cards:
             item = by_id.get(card.id.removeprefix("yt-"), {})
             live = item.get("snippet", {}).get("liveBroadcastContent")
+            if live in ("live", "upcoming"):
+                blocked.add(card.id.removeprefix("yt-"))
             if live is not None:
                 card.is_live = live == "live"
             card.duration_seconds = None if card.is_live or live == "upcoming" else youtube_duration(item.get("contentDetails", {}).get("duration", ""))
     except (httpx.HTTPError, ValueError, KeyError, TypeError, TimeoutError):
         # Duration failure must not discard a usable search result.
         pass
+    return blocked
 
 
 async def fetch_youtube(
