@@ -2,28 +2,37 @@
 
 Limo Play is an Android passenger entertainment hub built with **Expo (React Native)** and a **FastAPI + Docker** backend. It opens on **Discover** and includes dedicated **News (VnExpress, Thanh Niên, Tuổi Trẻ)**, **Music (YouTube Music)**, **Video (YouTube)**, and **Game (Quick Blocks)** tabs.
 
-## Final assignment · 13 December 2026
+## Lecturer handoff · 14 December 2026
 
-[Final report (PDF)](docs/LimoPlay-Final.pdf) · [Mobile](mobile/README.md) · [Backend and Admin](backend/README.md) · [Load lab](performance/README.md) · [Test rationale](performance/THRESHOLDS.md)
+**Start with the [step-by-step setup guide](HOW_TO_SETUP.md) or [download the eight-page PDF](docs/HOW_TO_SETUP.pdf).** The classroom APK is supplied separately as `LimoPlay-1.0.3-arm64.apk` (version 1.0.3, code 4, Android debug signing certificate). No Expo Go or Metro is required. To build from a clone see [Android build](#building-the-android-apk).
 
-**Start here.** Install the separately submitted `LimoPlay-1.0.3-arm64.apk` on an ARM64 Android phone. No Metro or Expo Go is needed. For a guest demo open Discover, try a time chip, clear it and play Quick Blocks. Provider availability and item counts vary. To assess accounts or publication, start Docker Desktop and follow the backend guide. The laptop and phone must share a reachable private network. Use a short clone path such as `D:\LP` for native Windows builds.
+| Review path | Required setup | Expected outcome |
+|---|---|---|
+| Guest | Install APK on an ARM64 phone | Browse online media and play Quick Blocks locally |
+| User | Connect APK to a reachable backend and register in Settings | Save favourites and choose default categories |
+| Admin | Start the same backend, provision an admin and open [the console](http://localhost:8000/admin) | Draft, preview, publish, restore and diagnose |
+| Offline design review | Download [Prototype.html](docs/Prototype.html) and open locally | Simulated screens and data, no credentials needed |
 
-### Reading the 49-page report
+From the folder containing `docker-compose.yml`, with Docker Desktop running in Linux container mode:
 
-Sections 2–4 and 9 preserve the original proposal and mockups. Use sections 5–8 for the delivered APK and server behaviour, including the switch from the proposed Spotify flow to YouTube Music. Section 12 evaluates the implementation against those requirements.
+```powershell
+docker compose up -d --build --wait api
+Invoke-RestMethod http://localhost:8000/health
+docker compose exec api python -m app.manage_admin lecturer_admin
+```
 
-| Section | Pages | What to review |
-| --- | --- | --- |
-| 5 | 17–20 | 15 use cases, guest access, signed-in users and administrator responsibilities |
-| 6 | 21–23 | 15 non-functional requirements, device checks and API performance budgets |
-| 7 | 24–27 | System boundaries, mobile components and four sequence diagrams |
-| 8 | 28–31 | Six SQLite tables, state lifetime, API contracts and revision conflicts |
-| 10 | 41–45 | Traceability from FR-01–25 to screens, components and acceptance tests |
-| 12 | 48–49 | Assignment 02 results, limitations and future priorities |
+Create the administrator only once per volume. Use HTTPS for account operations. For an isolated classroom LAN, follow **sections 2–4 of the setup guide before signing in**. Docker bridge traffic may require the explicit demo setting even if the laptop opens localhost. Never expose demo HTTP authentication to a public network. On the phone enter the laptop's address, not localhost. The QR is optional.
 
-**Verification.** The evaluated code snapshot [4a09b7c](https://github.com/nautylnn/limo-play/tree/4a09b7c) passed 33 mobile and 39 backend tests locally. In the isolated 500-VU ramp, 524 of 10,084 business requests failed, all on Search. The run stopped before sustained peak load. Favourite writes also exceeded their P95 budget. The 1,000-VU setting is a generator limit. See section 12.2 for results and section 12.3 for pending device checks. Run the lab only against its isolated fixture.
+### Reports and evidence
 
-**Rebuild the report.** Extract the [final LaTeX source](docs/LimoPlay-Final-LaTeX.zip) into a separate folder. Keep the included class, graphics and section files together. Run the following in that folder with pdfLaTeX and TikZ installed. The original Assignment 01 archive in the repository root is historical.
+- [Assignment 01 · original v5 specification](docs/Assignment-01.pdf) — 49 pages, compiled from [the archived A01 source](docs/Assignment-01-LaTeX.zip). The original prototype is included in that source package.
+- [Assignment 02 · revised specification and implementation](docs/LimoPlay-Final.pdf) — 73 pages. Roles pp. 17–22, Android pp. 23–28, architecture pp. 29–34, APIs pp. 35–40, UX pp. 41–60, traceability pp. 61–65, results pp. 68–69, AI declaration p. 70 and A01 → A02 changes pp. 71–73.
+- [Mobile](mobile/README.md) · [Backend and Admin](backend/README.md) · [Load lab](performance/README.md) · [Test rationale](performance/THRESHOLDS.md)
+
+**Verification.** Code snapshot [c503577](https://github.com/nautylnn/limo-play/commit/c503577) passed TypeScript checking, 33 mobile tests and 52 backend tests. The earlier assessment in section 12 used 39 backend tests. That historical 500-VU attempt stopped early with 524 failed requests out of 10,084. The newer concurrency changes have not established sustained capacity.
+
+**Rebuild the report.** Extract the [A02 LaTeX source](docs/LimoPlay-Final-LaTeX.zip), open PowerShell in that folder and run the commands below with pdfLaTeX and TikZ installed. Keep Prototype.html beside the resulting PDF.
+
 
 ```powershell
 1..3 | ForEach-Object {
@@ -40,9 +49,9 @@ APK SHA-256: `BEFB14E69F85977F4F02481AC90B1157E9762DB64FEE978C1AFA368BF0FF7736`
 
 - **Figma-Aligned Dark & Light UI:** `#18191a` / `#242526` dark mode and `#f0f2f5` / `#ffffff` light mode with `#c6f36c` lime accents, Dark/Light/System theme persistence, and **Vietnamese / English** language switching. Native websites respect each provider's own theme (e.g., news sites remain light; YouTube syncs with the app's Dark/Light setting).
 - **Branded Dark Launch & Loading Screen:** Opens on a `#18191a` splash and loading screen while initial content loads (no white flash).
-- **30 News Articles (3 Top Homepage Stories + 27 Newest):** Combines the lead story from VnExpress, Thanh Niên, and Tuổi Trẻ homepages with the newest RSS articles, refreshed every **5 minutes** (`300s`), with Docker-estimated reading times.
+- **Up to 30 News Articles (3 Top Homepage Stories + 27 Newest):** Combines the lead story from VnExpress, Thanh Niên, and Tuổi Trẻ homepages with the newest RSS articles, refreshed every **5 minutes** (`300s`), with Docker-estimated reading times.
 - **YouTube video feed:** News, Esports and Sports are default categories. Administrators can publish additional categories and channels. [Verify video time filters](#video-time-filters).
-- **YouTube Music Charts, In-App Player & New Releases (12-Hour Reset):** Features **Daily Top 100 Global** and **Daily Top 100 Vietnam** at the top (tapping either loads all 100 ranked `#1–#100` songs in rank order without extra unrelated videos) plus live **New Releases** from `music.youtube.com/new_releases`, refreshed every **12 hours** (`43200s`). Tapping any song plays it directly inside the app via the embedded official YouTube player with **Previous / Next** and auto-advance controls (plus one-tap **Play on in-app YT Music** fallback for label-restricted tracks).
+- **YouTube Music Charts, In-App Player & New Releases (12-Hour Reset):** Features **Daily Top 100 Global** and **Daily Top 100 Vietnam** at the top (tapping either can load up to 100 ranked `#1–#100` songs in rank order without extra unrelated videos) plus live **New Releases** from `music.youtube.com/new_releases`, refreshed every **12 hours** (`43200s`). Tapping any song plays it directly inside the app via the embedded official YouTube player with **Previous / Next** and auto-advance controls (plus one-tap **Play on in-app YT Music** fallback for label-restricted tracks).
 - **3 / 5 / 10-Minute Time Filter:** Filter Discover and category lists to fit short trips.
 - **Instant Website Search Popup:** Searching in News, Music, or Video pops open the corresponding provider search page inside the unified in-app browser (or external app).
 - **Unified In-App Browser with Remembered Sign-In:** Opens VnExpress, Thanh Niên, Tuổi Trẻ, YouTube, and YouTube Music inside Limo Play's embedded WebView by default (including article **Read original**) with persistent cookies and storage so account logins are remembered across sessions.
@@ -118,7 +127,10 @@ limo-play/
 ├── mobile/                   # Expo React Native Android app, on-device fallback & tests
 ├── scripts/                  # PowerShell setup/dev runners & source release packager
 ├── docs/
-│   ├── LimoPlay-Final.pdf    # Final report, 49 pages
+│   ├── Assignment-01.pdf     # Original specification, 49 pages
+│   ├── LimoPlay-Final.pdf    # Assignment 02, 73 pages
+│   ├── HOW_TO_SETUP.pdf      # Lecturer guide
+│   ├── Prototype.html        # Interactive design walkthrough
 │   ├── LimoPlay-Final-LaTeX.zip # Complete editable report source
 │   ├── UI_V5_REVIEW.md       # UI v5 design review & verification record
 │   └── archive/              # Archived guides from earlier MVP phases
@@ -154,7 +166,7 @@ docker compose up --build
 ```
 
 The FastAPI server starts on port `8000` with **zero `.env` or API key setup required** and serves:
-- **30 News Articles** (3 top homepage stories + 27 newest RSS stories across VnExpress, Thanh Niên, and Tuổi Trẻ + reading-time estimation, `300s` auto-reset)
+- **Up to 30 News Articles** (3 top homepage stories + 27 newest RSS stories across VnExpress, Thanh Niên, and Tuổi Trẻ + reading-time estimation, `300s` auto-reset)
 - **YouTube channel feeds** with duration lookup for the published RSS catalogue
 - **YouTube Music Charts & New Releases** (**Daily Top 100 Global**, **Daily Top 100 Vietnam** with full 100-track ranked API `/api/v1/music/playlist/{playlist_id}`, and live **New Releases** with `43200s` 12-hour reset)
 
@@ -211,7 +223,7 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 
 1. Open **Limo Play** on your Android phone.
 2. Tap the **Settings (⚙)** icon in the top-right corner → **Docker Server** (`Máy chủ Docker`).
-3. Enter your computer's IP and port (e.g. `192.168.1.25:8000`), or leave the box on its shown placeholder `192.168.1.25:8000` and tap directly.
+3. Enter your computer's IP and port (e.g. `192.168.1.25:8000`), do not rely on the example placeholder `192.168.1.25:8000`.
 4. Tap **Test** (`Kiểm tra`) to confirm `Connected to Limo Play API`, then tap **Save & Connect** (`Lưu & Kết nối`).
 5. Pull down on **Discover** to refresh immediately, or switch back anytime via **Settings → Docker Server → Use standalone mode** (or tap **Switch to standalone** on the connection error banner if Docker is offline).
 
@@ -224,7 +236,7 @@ Confirm your phone can reach Docker by opening `http://<YOUR_WIFI_IP>:8000/healt
 | **Launch screen** | Open the app from cold start | Dark `#18191a` splash with lime `L` badge followed by dark loading view while content loads |
 | **Discover & OS Dock** | Inspect top of **Discover** | OS-style **VnExpress**, **Thanh Niên**, **Tuổi Trẻ**, **YouTube**, and **YouTube Music** launcher icons + quick **In-app browser / Phone apps** toggle pill; 3 items per category below |
 | **Time filter** | Tap `3 min`, `5 min`, `10 min` on Discover/News/Music/Video | Filters items within duration budget (using Docker reading-time & video/track length); tap again to clear |
-| **Category feeds & Top 100 playlists** | Open **News**, **Music**, or **Video** | News shows 30 articles (3 homepage leads + 27 newest); Video offers All and enabled video categories; Music pins **Daily Top 100 Global** and **Daily Top 100 Vietnam** (tapping loads all 100 ranked `#1–#100` songs without extra recommendations) above live **New Releases** |
+| **Category feeds & Top 100 playlists** | Open **News**, **Music**, or **Video** | News shows 30 articles (3 homepage leads + 27 newest); Video offers All and enabled video categories; Music pins **Daily Top 100 Global** and **Daily Top 100 Vietnam** (tapping can load up to 100 ranked `#1–#100` songs without extra recommendations) above live **New Releases** |
 | **Search & Direct Links** | Search keywords or paste a `vnexpress.net`, `thanhnien.vn`, `tuoitre.vn`, `youtu.be`, or `music.youtube.com` link | Search opens the website search popup (or filters local results); direct pasted links open without API keys |
 | **In-App Browser & Sign-In** | Tap **Read original**, **YouTube**, or **YT Music** (with `In-app browser` active) | Opens inside Limo Play's unified WebView toolbar (`←`, `→`, `↻`, `↗`, `✕`); cookies/storage persist login across sessions; news stays light and YouTube syncs Light/Dark setting |
 | **Android Back Flow** | Press hardware Back inside WebView, detail/playlist views, category tabs, or Discover | WebView goes back a page before closing to exact view; track detail backs to its Top 100 playlist → Music tab; Video/News detail backs to its category tab → Discover → *"Press back again to exit"* → exits |
@@ -333,7 +345,7 @@ npx.cmd --no-install expo export --platform android --output-dir dist-ci
 Remove-Item -Recurse -Force dist-ci
 Pop-Location
 
-# Backend pytest suite (42 tests) and event catalog validation
+# Backend pytest suite (52 tests) and event catalog validation
 Push-Location .\backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-tested.txt

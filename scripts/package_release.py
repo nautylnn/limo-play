@@ -12,10 +12,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 ROOT_FILES = (
-    "README.md", "docker-compose.yml", ".gitignore", "CONTRIBUTING.md",
+    ".gitattributes", "README.md", "HOW_TO_SETUP.md", "compose.load-test.yml", "compose.performance.yml", "docker-compose.yml", ".gitignore", "CONTRIBUTING.md",
 )
 FIXED_FILES = (
-    "backend/requirements.txt", "backend/requirements-tested.txt",
+    "docs/Prototype.html", "docs/HOW_TO_SETUP.pdf", "docs/Assignment-01.pdf", "docs/LimoPlay-Final.pdf",
+    "docs/Assignment-01-LaTeX.zip", "docs/LimoPlay-Final-LaTeX.zip",
+    "backend/README.md", "mobile/README.md", "backend/requirements.txt", "backend/requirements-tested.txt",
     "backend/.env.example", "backend/Dockerfile", "backend/.dockerignore",
     "mobile/package.json", "mobile/package-lock.json", "mobile/app.json",
     "mobile/eas.json", "mobile/tsconfig.json", "mobile/App.tsx", "mobile/index.ts",
@@ -26,16 +28,17 @@ FIXED_FILES = (
     ".github/workflows/ci.yml", ".github/dependabot.yml", ".github/PULL_REQUEST_TEMPLATE.md",
 )
 TREES = {
-    "backend/app": {".py", ".json", ".html"},
+    "backend/app": {".py", ".json", ".html", ".js", ".css", ".png"},
+    "performance": {".md", ".json", ".js", ".py", ".yml"},
     "backend/tests": {".py"},
     "backend/scripts": {".py"},
     "backend/media": {".m3u8", ".ts", ".md"},
     "docs": {".md"},
     "mobile/src": {".ts", ".tsx"},
-    "mobile/assets": {".png", ".jpg", ".jpeg", ".svg", ".webp"},
+    "mobile/assets": {".wav", ".png", ".jpg", ".jpeg", ".svg", ".webp"},
     "mobile/plugins": {".js"},
     "mobile/scripts": {".cjs", ".js"},
-    "scripts": {".ps1", ".py"},
+    "scripts": {".ps1", ".py", ".cjs", ".mjs"},
 }
 FORBIDDEN_DIRS = {
     "node_modules", ".venv", ".testvenv", ".git", ".expo", "__pycache__",
@@ -92,7 +95,7 @@ def main():
     payloads = {name: safe_file(name).read_bytes() for name in files}
     manifest = {
         "product": "Limo Play", "releaseDate": release_date,
-        "distribution": "source-docker-apk", "entryGuide": "README.md",
+        "distribution": "source-only", "entryGuide": "HOW_TO_SETUP.md",
         "python": "3.11+", "expoSdk": 58,
         "files": [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                   for name, data in payloads.items()],
