@@ -119,7 +119,7 @@ export function SettingsScreen({ onBack, accountPanel }: { onBack: () => void; a
         <Text style={[styles.caption, { color: c.accentIcon }]}>{t('CÀI ĐẶT', 'SETTINGS')}</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.page}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page}>
         <Text accessibilityRole="header" style={[styles.title, text]}>
           {t('Cài đặt ứng dụng', 'App Settings')}
         </Text>

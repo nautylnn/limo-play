@@ -1237,3 +1237,34 @@ test('Favorite control is available to signed-in users and does not open the med
     assert.equal(opened, 0);
   } finally { if (tree) await act(async () => tree.unmount()); }
 });
+
+test('Duplicate username offers sign-in, retaining only the username', async () => {
+  const { AuthCard } = load('src/ui/AuthCard.tsx', {
+    './UiProvider': uiMock,
+    'react-native': { ...native, Image: 'Image', TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator' },
+  });
+  const account = { busy: false, error: '', clearError() { this.error = ''; this.errorStatus = undefined; } };
+  const ui = () => React.createElement(AuthCard, { account, origin: 'https://example.org' });
+  let tree;
+  try {
+    await act(async () => { tree = renderer.create(ui()); });
+    const press = label => act(async () => tree.root.findAllByType('Text')
+      .find(node => node.props.children === label).parent.props.onPress());
+    await press('Đăng nhập hoặc đăng ký');
+    await press('Đăng ký');
+    const inputs = () => tree.root.findAllByType('TextInput');
+    await act(async () => {
+      inputs()[0].props.onChangeText('minh_truong');
+      inputs()[1].props.onChangeText('example1');
+    });
+    account.error = 'Username already exists.';
+    account.errorStatus = 409;
+    await act(async () => tree.update(ui()));
+    assert.match(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children, /đã được sử dụng/);
+    await press('Đăng nhập với tên này →');
+    assert.equal(inputs()[0].props.value, 'minh_truong');
+    assert.equal(inputs()[1].props.value, '');
+    assert.equal(inputs()[1].props.secureTextEntry, true);
+    assert.equal(tree.root.findAllByProps({ accessibilityRole: 'alert' }).length, 0);
+  } finally { if (tree) await act(async () => tree.unmount()); }
+});

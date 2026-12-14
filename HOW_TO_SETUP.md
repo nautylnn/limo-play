@@ -14,10 +14,10 @@ Android Application Development · Lecturer's guide · 14 December 2026
 
 **What is included.** Assignment 01 is the original November v5 specification. Assignment 02 is the complete revised report. Its sections 12–14 contain results, AI disclosure and the change log. Open Prototype.html in a browser for a simulated walkthrough. The real application and admin console use the APK and backend.
 
-**Start with the phone.** Use an ARM64 Android phone, preferably Android 10 or newer. The APK declares API 24 as its minimum. Transfer LimoPlay-1.0.3-arm64.apk by USB or a trusted file share. Check the SHA-256 against SHA256SUMS.txt on your computer before installation.
+**Start with the phone.** Use an ARM64 Android phone, preferably Android 10 or newer. The APK declares API 24 as its minimum. Transfer [LimoPlay-1.0.4-arm64.apk](releases/LimoPlay-1.0.4-arm64.apk) by USB or a trusted file share. Check the SHA-256 against [SHA256SUMS.txt](releases/SHA256SUMS.txt) on your computer before installation.
 
 ```powershell
-Get-FileHash .\LimoPlay-1.0.3-arm64.apk -Algorithm SHA256
+Get-FileHash .\LimoPlay-1.0.4-arm64.apk -Algorithm SHA256
 ```
 
 1. Open the APK in Files. If prompted, allow installation for this file manager only. Install, then turn that permission off again. This classroom release uses an Android debug signing certificate.
@@ -188,7 +188,7 @@ Wait for BUILD SUCCESSFUL. The generated android folder is local build output. I
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r .\app\build\outputs\apk\release\app-release.apk
 ```
 
-A different signing key prevents an in-place update. Prefer another test device or remove the old classroom installation only if you accept loss of its local settings. The supplied APK uses version 1.0.3, code 4. A fresh build need not have the same file hash.
+A different signing key prevents an in-place update. Prefer another test device or remove the old classroom installation only if you accept loss of its local settings. The supplied APK uses version 1.0.4, code 5. A fresh build need not have the same file hash.
 
 **Optional backend tests.** With Python 3.12 installed, open another PowerShell at the project root. Use an isolated virtual environment. These tests do not require the admin password.
 

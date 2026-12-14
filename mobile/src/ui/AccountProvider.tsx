@@ -32,6 +32,8 @@ interface Account {
   origin: string | null;
   busy: boolean;
   error: string;
+  errorStatus?: number;
+  clearError: () => void;
   signIn: (username: string, password: string, register: boolean) => Promise<void>;
   signOut: () => void;
   toggleFavorite: (item: MediaCard) => Promise<void>;
@@ -88,6 +90,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AccountState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number>();
+  function clearError() {
+    setErrorStatus(undefined);
+    setError('');
+  }
   const lock = useRef(false);
   const origin = prefsReady && !isLocalBackendEnabled() ? activeBaseUrl() : null;
   const activeOrigin = useRef(origin);
@@ -96,18 +103,19 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setState(previous => previous?.origin === origin ? previous : null);
-    setError('');
+    clearError();
   }, [origin, serverUrl]);
 
   async function run(action: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    setError('');
+    clearError();
     try { await action(); }
     catch (cause) {
       if (activeOrigin.current === origin) {
         if (cause instanceof AccountError && cause.status === 401 && active) setState(null);
+        setErrorStatus(cause instanceof AccountError ? cause.status : undefined);
         setError(cause instanceof AccountError ? cause.message : t('Không thể kết nối. Thử lại.', 'Could not connect. Try again.'));
       }
     } finally {
@@ -161,7 +169,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AccountContext.Provider value={{ profile: active?.profile ?? null, origin, busy, error, signIn, signOut, toggleFavorite, savePreference }}>
+    <AccountContext.Provider value={{ profile: active?.profile ?? null, origin, busy, error, errorStatus, clearError, signIn, signOut, toggleFavorite, savePreference }}>
       {children}
     </AccountContext.Provider>
   );

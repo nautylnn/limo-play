@@ -4,7 +4,7 @@ Limo Play is an Android passenger entertainment hub built with **Expo (React Nat
 
 ## Lecturer handoff · 14 December 2026
 
-**Start with the [step-by-step setup guide](HOW_TO_SETUP.md) or [download the eight-page PDF](docs/HOW_TO_SETUP.pdf).** The classroom APK is supplied separately as `LimoPlay-1.0.3-arm64.apk` (version 1.0.3, code 4, Android debug signing certificate). No Expo Go or Metro is required. To build from a clone see [Android build](#building-the-android-apk).
+**Start with the [step-by-step setup guide](HOW_TO_SETUP.md) or [download the eight-page PDF](docs/HOW_TO_SETUP.pdf).** [Download the classroom APK](releases/LimoPlay-1.0.4-arm64.apk) (version 1.0.4, code 5, Android debug signing certificate). No Expo Go or Metro is required. To build from a clone see [Android build](#building-the-android-apk).
 
 | Review path | Required setup | Expected outcome |
 |---|---|---|
@@ -43,7 +43,7 @@ Create the administrator only once per volume. Use HTTPS for account operations.
 
 The output is `main.pdf`.
 
-APK SHA-256: `BEFB14E69F85977F4F02481AC90B1157E9762DB64FEE978C1AFA368BF0FF7736`
+APK SHA-256: `D70F864626686D50097099B87DE08583539D2F114B7762376230D7E0A3664756`
 
 ### Key Features
 
