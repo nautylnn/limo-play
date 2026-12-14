@@ -136,16 +136,24 @@ _video_lengths: OrderedDict[str, tuple[float, float]] = OrderedDict()
 
 
 async def enrich_feed_durations(client: httpx.AsyncClient, settings: Settings, cards: list[MediaCard]) -> None:
+    from .duration_cache import active_cache
+    cache = active_cache.get()
+    if cache is not None:
+        return await cache.resolve(client, cards)
+    await _resolve_lengths(client, settings, cards, _video_lengths)
+
+
+async def _resolve_lengths(client, settings, cards, lengths):
     pending: dict[str, MediaCard] = {}
     now = monotonic()
     for card in cards:
         vid = _youtube_video_id_from_card(card)
         if not vid or card.is_live or card.duration_seconds is not None:
             continue
-        cached = _video_lengths.get(vid)
+        cached = lengths.get(vid)
         if cached and cached[0] > now:
             card.duration_seconds = cached[1]
-            _video_lengths.move_to_end(vid)
+            lengths.move_to_end(vid)
         else:
             pending.setdefault(vid, card)
     if not pending:
@@ -168,15 +176,22 @@ async def enrich_feed_durations(client: httpx.AsyncClient, settings: Settings, c
         pass
     for vid, card in pending.items():
         if card.duration_seconds and not card.is_live:
-            _video_lengths[vid] = (monotonic() + 21600, card.duration_seconds)
-            _video_lengths.move_to_end(vid)
-            if len(_video_lengths) > 2048:
-                _video_lengths.popitem(last=False)
+            lengths[vid] = (monotonic() + 21600, card.duration_seconds)
+            lengths.move_to_end(vid)
+            if len(lengths) > 2048:
+                lengths.popitem(last=False)
     for card in cards:
         original = pending.get(_youtube_video_id_from_card(card))
         if original and not card.is_live and card.duration_seconds is None:
             card.duration_seconds, card.is_live = original.duration_seconds, original.is_live
 
+
+
+_watch_resume = 0.0
+
+
+def watch_wait():
+    return max(0, int(_watch_resume - monotonic() + 0.999))
 
 
 async def enrich_youtube_watch_durations(client: httpx.AsyncClient, cards: list[MediaCard]) -> None:
@@ -189,13 +204,21 @@ async def enrich_youtube_watch_durations(client: httpx.AsyncClient, cards: list[
     sem = asyncio.Semaphore(8)
 
     async def probe(card: MediaCard, video_id: str) -> None:
+        global _watch_resume
         async with sem:
+            if watch_wait():
+                return
             try:
                 async with asyncio.timeout(3.5):
                     resp = await client.get(
                         f"https://www.youtube.com/watch?v={video_id}",
                         headers={"User-Agent": WATCH_UA, "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8"},
                     )
+                if resp.status_code == 429:
+                    retry = resp.headers.get("Retry-After", "")
+                    delay = int(retry) if retry.isdecimal() and len(retry) <= 8 else 900
+                    _watch_resume = max(_watch_resume, monotonic() + max(60, delay))
+                    return
                 if resp.status_code != 200:
                     return
                 body = resp.text

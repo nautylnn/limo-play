@@ -183,7 +183,7 @@ class ServerMetrics:
 
 
 def create_access_router(
-    settings: Settings, store: AccountStore, metrics: ServerMetrics, latest: LatestService | None = None,
+    settings: Settings, store: AccountStore, metrics: ServerMetrics, latest: LatestService | None = None, feed_service=None,
 ) -> APIRouter:
     router = APIRouter()
     throttle = AuthThrottle()
@@ -201,14 +201,14 @@ def create_access_router(
             pass
         raise HTTPException(403, "Account features require HTTPS. Use the backend's local web console for administration.")
 
-    def current_identity(
+    async def current_identity(
         request: Request,
         auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> Identity:
         if auth is None:
             raise HTTPException(401, "Sign in first.", headers={"WWW-Authenticate": "Bearer"})
         require_secure_transport(request)
-        identity = store.identity(auth.credentials) if len(auth.credentials) == 43 else None
+        identity = await store.run_db(store.identity, auth.credentials) if len(auth.credentials) == 43 else None
         if identity is None:
             raise HTTPException(401, "Session expired. Sign in again.", headers={"WWW-Authenticate": "Bearer"})
         return Identity(*identity, auth.credentials)
@@ -281,9 +281,9 @@ def create_access_router(
         return store.read_catalog().public_categories()
 
     @router.get("/api/v1/me")
-    def profile(identity: Annotated[Identity, Depends(current_identity)], response: Response):
+    async def profile(identity: Annotated[Identity, Depends(current_identity)], response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return store.profile(identity.username)
+        return await store.run_db(store.profile, identity.username)
 
     @router.put("/api/v1/me/preferences", status_code=204)
     def save_preferences(body: PreferenceChange, identity: Annotated[Identity, Depends(current_identity)]):
@@ -298,9 +298,9 @@ def create_access_router(
         store.save_preference(identity.username, body.group, body.value)
 
     @router.put("/api/v1/me/favorites", status_code=204)
-    def save_favorite(body: FavoriteChange, identity: Annotated[Identity, Depends(current_identity)]):
+    async def save_favorite(body: FavoriteChange, identity: Annotated[Identity, Depends(current_identity)]):
         try:
-            store.set_favorite(identity.username, body.item, body.liked)
+            await store.enqueue_favorite(identity.username, body.item, body.liked)
         except Conflict as error:
             raise HTTPException(409, str(error)) from error
 
@@ -314,6 +314,18 @@ def create_access_router(
             return store.save_catalog(body, actor.username)
         except Conflict as error:
             raise HTTPException(409, str(error)) from error
+
+    @router.get("/api/v1/admin/video-cache")
+    async def video_cache(_: Annotated[Identity, Depends(admin)]):
+        if feed_service is None:
+            raise HTTPException(503, "Feed unavailable")
+        return await feed_service.durations.stats()
+
+    @router.post("/api/v1/admin/video-cache/clear", status_code=204)
+    async def clear_video_cache(_: Annotated[Identity, Depends(admin)]):
+        if feed_service is None:
+            raise HTTPException(503, "Feed unavailable")
+        await feed_service.clear_durations()
 
     @router.get("/api/v1/admin/resources")
     def resources(_: Annotated[Identity, Depends(admin)]):

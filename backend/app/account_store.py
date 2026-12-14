@@ -1,9 +1,12 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
 import json
 import secrets
 import sqlite3
 import time
+from threading import Lock
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
@@ -29,6 +32,34 @@ class AccountStore:
     def __init__(self, settings: Settings):
         self.path = Path(settings.account_db_path)
         self.defaults = default_catalog(settings)
+        self.catalog_epoch = object()
+        self._pending_likes = []
+        self._db_lock = Lock()
+        self._db = None
+        self._worker = None
+
+    async def run_db(self, method, *args):
+        return await asyncio.get_running_loop().run_in_executor(self._worker, method, *args)
+
+    def open(self):
+        # One owner at a time across FastAPI worker threads, including commit.
+        with self._db_lock:
+            if self._db is None:
+                self._db = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
+                self._db.row_factory = sqlite3.Row
+                self._db.execute("PRAGMA foreign_keys = ON")
+                self._db.execute("PRAGMA journal_mode=WAL")
+                self._db.execute("PRAGMA synchronous=FULL")
+                self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="account-db")
+
+    def close(self):
+        if self._worker is not None:
+            self._worker.shutdown()
+            self._worker = None
+        with self._db_lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
 
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,14 +105,20 @@ class AccountStore:
 
     @contextmanager
     def connection(self):
-        db = sqlite3.connect(self.path, timeout=5)
-        db.row_factory = sqlite3.Row
-        try:
-            with db:
-                db.execute("PRAGMA foreign_keys = ON")
-                yield db
-        finally:
-            db.close()
+        with self._db_lock:
+            if self._db is not None:
+                with self._db as db:
+                    yield db
+                return
+            # CLI tools and setup have no application lifespan.
+            db = sqlite3.connect(self.path, timeout=5)
+            db.row_factory = sqlite3.Row
+            try:
+                with db:
+                    db.execute("PRAGMA foreign_keys = ON")
+                    yield db
+            finally:
+                db.close()
 
     def create_account(self, username: str, password: str, role: Role = "user") -> None:
         salt = secrets.token_bytes(16)
@@ -142,20 +179,69 @@ class AccountStore:
             preferences[group] = value
             db.execute("UPDATE accounts SET preferences=? WHERE username=?", (json.dumps(preferences), username))
 
-    def set_favorite(self, username: str, card: MediaCard, liked: bool) -> None:
-        key = f"{card.media_type.value}:{card.id}"
+    async def enqueue_favorite(self, username: str, card: MediaCard, liked: bool):
+        # Group only requests arriving in the same short window. Resolve after commit.
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+        batch = self._pending_likes
+        batch.append(((username, card, liked), result))
+        if len(batch) == 1:
+            loop.call_later(0.002, self._flush_likes, batch)
+        if len(batch) >= 32:
+            self._pending_likes = []
+        await result
+
+    def _flush_likes(self, batch):
+        if self._pending_likes is batch:
+            self._pending_likes = []
+        writes = [args for args, _ in batch]
+        work = asyncio.get_running_loop().run_in_executor(self._worker, self._write_likes, writes)
+
+        def completed(task):
+            try:
+                errors = task.result()
+            except Exception as error:
+                errors = [error] * len(batch)
+            for (_, result), error in zip(batch, errors):
+                if result.done():
+                    continue
+                if error is None:
+                    result.set_result(None)
+                else:
+                    result.set_exception(error)
+
+        work.add_done_callback(completed)
+
+    def _write_likes(self, writes):
+        errors = []
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            if liked:
-                exists = db.execute("SELECT 1 FROM favorites WHERE username=? AND item_key=?", (username, key)).fetchone()
-                if not exists and db.execute("SELECT COUNT(*) FROM favorites WHERE username=?", (username,)).fetchone()[0] >= MAX_FAVORITES:
-                    raise Conflict("Up to 200 favorites can be saved.")
-                db.execute("""
-                    INSERT INTO favorites VALUES(?,?,?,?)
-                    ON CONFLICT(username, item_key) DO UPDATE SET card=excluded.card
-                """, (username, key, card.model_dump_json(), time.time_ns()))
-            else:
-                db.execute("DELETE FROM favorites WHERE username=? AND item_key=?", (username, key))
+            for args in writes:
+                try:
+                    self._apply_like(db, *args)
+                except Conflict as conflict:
+                    # The per-user limit is checked before any mutation.
+                    errors.append(conflict)
+                else:
+                    errors.append(None)
+        return errors
+
+    @staticmethod
+    def _apply_like(db, username: str, card: MediaCard, liked: bool):
+        key = f"{card.media_type.value}:{card.id}"
+        if liked:
+            exists = db.execute("SELECT card FROM favorites WHERE username=? AND item_key=?", (username, key)).fetchone()
+            payload = card.model_dump_json()
+            if exists and exists["card"] == payload:
+                return
+            if not exists and db.execute("SELECT COUNT(*) FROM favorites WHERE username=?", (username,)).fetchone()[0] >= MAX_FAVORITES:
+                raise Conflict("Up to 200 favorites can be saved.")
+            db.execute("""
+                INSERT INTO favorites VALUES(?,?,?,?)
+                ON CONFLICT(username, item_key) DO UPDATE SET card=excluded.card
+            """, (username, key, payload, time.time_ns()))
+        else:
+            db.execute("DELETE FROM favorites WHERE username=? AND item_key=?", (username, key))
 
     def read_catalog(self) -> Catalog:
         with self.connection() as db:
@@ -194,7 +280,9 @@ class AccountStore:
     def save_catalog(self, catalog: Catalog, actor: str) -> Catalog:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            return self._publish(db, catalog, actor)
+            published = self._publish(db, catalog, actor)
+        self.catalog_epoch = object()  # Only after commit.
+        return published
 
     def restore_catalog(self, revision: int, expected_revision: int, actor: str) -> Catalog | None:
         with self.connection() as db:
@@ -203,7 +291,9 @@ class AccountStore:
             if row is None:
                 return None
             catalog = Catalog.model_validate_json(row["body"]).model_copy(update={"revision": expected_revision})
-            return self._publish(db, catalog, actor, restored_from=revision)
+            published = self._publish(db, catalog, actor, restored_from=revision)
+        self.catalog_epoch = object()  # Only after commit.
+        return published
 
     def _publish(self, db, catalog: Catalog, actor: str, *, restored_from: int | None = None) -> Catalog:
         row = db.execute("SELECT body FROM catalog WHERE singleton=1").fetchone()

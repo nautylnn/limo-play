@@ -4,6 +4,7 @@ import { sleep, check } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
 
 const base = 'http://api:8000';
+const fills = new Counter('lp_cache_events');
 const latency = new Trend('lp_latency', true);
 const errors = new Rate('lp_error');
 const requests = new Counter('lp_requests');
@@ -26,7 +27,16 @@ export const options = {
 export function setup(){
   const f=http.get(base+'/load-fixture').json();
   if(f.mode!=='isolated'||f.users<Number(__ENV.USERS)||!f.playlistId||f.providerDelayMs!==Number(__ENV.DELAY)) throw Error('Wrong fixture');
-  return f.playlistId;
+  if (__ENV.WARM_FEED==='1' && http.get(base+'/api/v1/feed').status!==200) throw Error('Feed warm-up failed');
+  return {playlist:f.playlistId, before:http.get(base+'/load-cache').json()};
+}
+export function teardown({before}){
+  const after=http.get(base+'/load-cache').json();
+  for(const route of ['feed','search']){
+    for(const outcome of ['hit','miss']){
+      fills.add(after[route][outcome]-before[route][outcome],{route,outcome});
+    }
+  }
 }
 function call(route,path,validate,headers={},body=null){
   const tags={route};
@@ -38,7 +48,7 @@ function call(route,path,validate,headers={},body=null){
   errors.add(!ok,tags);
   latency.add(r.timings.duration,tags);
 }
-export default function(playlist){
+export default function({playlist}){
   const user='bench_'+__VU;
   const headers={Authorization:'Bearer '+crypto.sha256(user,'base64rawurl'),'Content-Type':'application/json'};
   const item={id:'fixture-'+user,mediaType:'youtube',title:'Fixture',subtitle:'Load test',imageUrl:'',webUrl:'https://www.youtube.com/watch?v=M7lc1UVf-VE',badge:'TEST',actionLabel:'Open'};

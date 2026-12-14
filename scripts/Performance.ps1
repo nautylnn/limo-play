@@ -4,6 +4,7 @@ param(
  [ValidateRange(15,300)][int]$Seconds=30,
  [ValidateRange(0,4000)][int]$Delay=15,
  [ValidateSet('Constant','Ramp','Spike')][string]$Mode='Ramp',
+ [switch]$WarmFeed,
  [switch]$RefreshFeed
 )
 $ErrorActionPreference='Stop'
@@ -32,9 +33,10 @@ try {
  $refresh=[int]$RefreshFeed.IsPresent
  $apiId=(docker @stack ps -q api).Substring(0,12)
  $run="$Mode-$apiId-$(Get-Date -Format yyyyMMdd-HHmmss)-$rev-${Users}vu-${Seconds}s-${Delay}ms-r$refresh"
+ if($WarmFeed){$run+="-warmfeed"}
  docker @stack ps --format 'table {{.Service}}\t{{.ID}}'
  Write-Host "Run ID $run"
- docker @stack run --rm --no-deps -e "MODE=$Mode" -e "USERS=$Users" -e "SECONDS_TEST=$Seconds" -e "DELAY=$Delay" -e "REFRESH=$refresh" -e "RUN_ID=$run" k6
+ docker @stack run --rm --no-deps -e "WARM_FEED=$([int]$WarmFeed.IsPresent)" -e "MODE=$Mode" -e "USERS=$Users" -e "SECONDS_TEST=$Seconds" -e "DELAY=$Delay" -e "REFRESH=$refresh" -e "RUN_ID=$run" k6
  if($LASTEXITCODE){throw "k6 exit $LASTEXITCODE - review thresholds and logs for $run"}
 } finally {
  $env:LP_GRAFANA_PASSWORD=$oldPassword

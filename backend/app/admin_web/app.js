@@ -395,7 +395,28 @@ function renderCharts() {
   }
 }
 
+async function refreshVideoCache() {
+  const c = await api('/admin/video-cache');
+  const eligible = c.total - c.live;
+  stats('video-cache', [
+    ['YouTube (dự phòng)', c.retrySeconds ? 'HTTP 429 · chờ ' + c.retrySeconds + ' giây' : 'Sẵn sàng'],
+    ['Đã biết thời lượng', c.known + ' / ' + eligible],
+    ['Tỷ lệ có thời lượng', eligible ? formatMetric(100 * c.known / eligible) + ' %' : '—'],
+    ['Chưa xác định', String(c.unresolved)], ['Trực tiếp', String(c.live)],
+    ['RAM', c.ram + ' / 2,048'], ['SQLite', (c.disk ?? '—') + ' / 5,000'],
+    ['Dung lượng tệp', c.bytes == null ? '—' : formatMetric(c.bytes / 1024) + ' KiB'],
+    ['Lượt lấy từ SQLite', String(c.diskHits)],
+  ]);
+}
+
+async function clearVideoCache() {
+  if (!window.confirm('Xóa cache thời lượng video? Lần tải tiếp theo sẽ lấy lại dữ liệu. Tài khoản và danh mục vẫn được giữ.')) return;
+  await api('/admin/video-cache/clear', { method: 'POST' });
+  await refreshVideoCache();
+}
+
 async function refreshMetrics() {
+  await refreshVideoCache();
   const [data, trend] = await Promise.all([api('/admin/resources'), api('/admin/metrics')]);
   const mb = bytes => bytes == null ? 'Không khả dụng' : formatMetric(bytes / 1048576) + ' MiB';
   stats('metrics', [
@@ -499,7 +520,7 @@ byId('dialog-close').onclick = () => byId('dialog').close();
 byId('dialog').addEventListener('cancel', event => { if (dialogBusy) event.preventDefault(); });
 document.querySelectorAll('[data-page]').forEach(node => { node.onclick = () => run(() => showPage(node.dataset.page)); });
 for (const [id, action] of Object.entries({
-  'refresh-overview': refreshOverview, 'refresh-sources': refreshSources, 'refresh-metrics': refreshMetrics,
+  'clear-video-cache': clearVideoCache, 'refresh-overview': refreshOverview, 'refresh-sources': refreshSources, 'refresh-metrics': refreshMetrics,
   'refresh-history': refreshHistory, 'older-history': () => refreshHistory(true),
 })) byId(id).onclick = () => run(action);
 byId('metric-group').onchange = renderCharts;

@@ -1,3 +1,4 @@
+from weakref import WeakValueDictionary
 import asyncio
 import time
 from contextlib import suppress
@@ -6,6 +7,7 @@ from typing import Callable
 
 import httpx
 
+from .duration_cache import DurationCache, active_cache
 from .account_store import AccountStore
 from .catalog_management import Catalog
 from .models import FeedResponse, FeedSection, MediaType, MusicPlaylistResponse
@@ -25,6 +27,8 @@ class FeedService:
     def __init__(self, settings: Settings, store: AccountStore | None = None):
         self.settings = settings
         self.store = store
+        self.durations = DurationCache(store.path.with_name("video-durations.sqlite3"), settings) if store else None
+        self.fills = self.hits = 0
         self._catalog_revision = 0
         self._cached: FeedResponse | None = None
         self._cached_at = 0.0
@@ -32,6 +36,24 @@ class FeedService:
         self._music_cached_at = 0.0
         self._playlist_cached: dict[str, tuple[MusicPlaylistResponse, float]] = {}
         self._lock = asyncio.Lock()
+        self._loading = None
+        self._playlist_locks = WeakValueDictionary()
+
+        self._snapshot = None
+        self._epoch = None
+        self._next_check = 0.0
+
+    def _catalog(self):
+        if not self.store:
+            return None
+        # Same-process publish invalidates immediately. Poll for other writers.
+        epoch = self.store.catalog_epoch
+        now = time.monotonic()
+        if self._epoch is not epoch or now >= self._next_check:
+            self._snapshot = self.store.read_catalog()
+            self._epoch = epoch
+            self._next_check = now + 0.5
+        return self._snapshot
 
     def invalidate(self, *, include_music: bool = True) -> None:
         self._cached = None
@@ -40,9 +62,18 @@ class FeedService:
             self._playlist_cached.clear()
 
     async def _video(self, client: httpx.AsyncClient, catalog: Catalog | None):
-        if catalog and catalog.revision:
-            return await fetch_youtube_news_rss(client, self.settings, configured_groups=catalog.video_groups())
-        return await fetch_youtube(client, self.settings)
+        token = active_cache.set(self.durations)
+        try:
+            if catalog and catalog.revision:
+                return await fetch_youtube_news_rss(client, self.settings, configured_groups=catalog.video_groups())
+            return await fetch_youtube(client, self.settings)
+        finally:
+            active_cache.reset(token)
+
+    async def clear_durations(self):
+        async with self._lock:
+            await self.durations.clear()
+            self.invalidate(include_music=False)
 
     async def _music(self, client: httpx.AsyncClient, catalog: Catalog | None):
         if catalog and catalog.revision:
@@ -63,20 +94,27 @@ class FeedService:
         return await fetch_spotify(client, self.settings)
 
     async def get_feed(self) -> FeedResponse:
-        catalog = self.store.read_catalog() if self.store else None
+        # A cold burst waits on one broadcast, never a queue of lock handoffs.
+        while self._loading is not None:
+            await self._loading.wait()
+        catalog = self._catalog()
         revision = catalog.revision if catalog else 0
         now = time.monotonic()
-        if (
-            self._catalog_revision == revision
-            and self._cached
-            and now - self._cached_at < self.settings.cache_ttl_seconds
-            and self._music_cached
-            and now - self._music_cached_at < self.settings.music_cache_ttl_seconds
-        ):
+        if (self._cached and self._catalog_revision == revision and self._music_cached
+                and now - self._cached_at < self.settings.cache_ttl_seconds
+                and now - self._music_cached_at < self.settings.music_cache_ttl_seconds):
+            self.hits += 1
             return self._cached
+        self._loading = asyncio.Event()
+        try:
+            return await self._fill()
+        finally:
+            self._loading.set()
+            self._loading = None
 
+    async def _fill(self) -> FeedResponse:
         async with self._lock:
-            catalog = self.store.read_catalog() if self.store else None
+            catalog = self._catalog()
             revision = catalog.revision if catalog else 0
             if revision != self._catalog_revision:
                 self.invalidate()
@@ -86,13 +124,6 @@ class FeedService:
                 self._music_cached is not None
                 and now - self._music_cached_at < self.settings.music_cache_ttl_seconds
             )
-            if (
-                self._cached
-                and now - self._cached_at < self.settings.cache_ttl_seconds
-                and music_valid
-            ):
-                return self._cached
-
             timeout = httpx.Timeout(self.settings.provider_timeout_seconds)
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
                 if music_valid and self._music_cached is not None:
@@ -110,6 +141,7 @@ class FeedService:
                     self._music_cached = spotify
                     self._music_cached_at = time.monotonic()
 
+            self.fills += 1
             sections = [
                 FeedSection(id="youtube", media_type=MediaType.YOUTUBE, eyebrow="XEM NGAY", title="Video mới", items=youtube[0]),
                 FeedSection(id="spotify", media_type=MediaType.SPOTIFY, eyebrow="NGHE NGAY", title="YouTube Music · Top 100 & Mới phát hành", items=spotify[0]),
@@ -126,7 +158,7 @@ class FeedService:
 
     async def get_music_playlist(self, playlist_id: str) -> MusicPlaylistResponse | None:
         pinned_meta = {pid: title for _, title, pid in PINNED_YTM_PLAYLISTS}
-        catalog = self.store.read_catalog() if self.store else None
+        catalog = self._catalog()
         if catalog and catalog.revision:
             pinned_meta = {item.id: item.title for item in catalog.enabled_playlists()}
         if playlist_id not in pinned_meta:
@@ -135,18 +167,22 @@ class FeedService:
         cached = self._playlist_cached.get(playlist_id)
         if cached and now - cached[1] < self.settings.music_cache_ttl_seconds:
             return cached[0].model_copy(update={"title": pinned_meta[playlist_id]})
-        timeout = httpx.Timeout(max(8.0, self.settings.provider_timeout_seconds))
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            tracks = await fetch_ytm_playlist_tracks(client, playlist_id, limit=100)
-        res = MusicPlaylistResponse(
-            id=playlist_id,
-            title=pinned_meta[playlist_id],
-            web_url=f"https://music.youtube.com/playlist?list={playlist_id}",
-            items=tracks,
-        )
-        if tracks:
-            self._playlist_cached[playlist_id] = (res, time.monotonic())
-        return res
+        async with self._playlist_locks.setdefault(playlist_id, asyncio.Lock()):
+            cached = self._playlist_cached.get(playlist_id)
+            if cached and time.monotonic() - cached[1] < self.settings.music_cache_ttl_seconds:
+                return cached[0].model_copy(update={"title": pinned_meta[playlist_id]})
+            timeout = httpx.Timeout(max(8.0, self.settings.provider_timeout_seconds))
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                tracks = await fetch_ytm_playlist_tracks(client, playlist_id, limit=100)
+            res = MusicPlaylistResponse(
+                id=playlist_id,
+                title=pinned_meta[playlist_id],
+                web_url=f"https://music.youtube.com/playlist?list={playlist_id}",
+                items=tracks,
+            )
+            if tracks:
+                self._playlist_cached[playlist_id] = (res, time.monotonic())
+            return res
 
     async def run_periodic_reset(self, on_reset: Callable[[], None] | None = None) -> None:
         interval = max(1, self.settings.cache_ttl_seconds)

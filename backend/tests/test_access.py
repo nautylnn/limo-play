@@ -28,7 +28,7 @@ def system(tmp_path):
     store.initialize()
     store.create_account("owner", PASSWORD, "admin")
     app = FastAPI()
-    app.include_router(create_access_router(settings, store, ServerMetrics()))
+    app.include_router(create_access_router(settings, store, ServerMetrics(), feed_service=feed.FeedService(settings, store)))
     with TestClient(app, base_url="https://testserver") as client:
         yield client, store, settings
 
@@ -197,3 +197,15 @@ def test_trends_bucket_status_and_route_group(monkeypatch):
     }
     assert trend["all"][-1]["requests"] == 3
     assert trend["search"][-1]["p95Ms"] == 50
+
+
+def test_admin_duration_cache_permissions(system):
+    client, store, settings = system
+    path = "/api/v1/admin/video-cache"
+    user = register(client, "viewer")
+    assert client.get(path).status_code == 401
+    assert client.post(path + "/clear", headers=user).status_code == 403
+    admin = login(client, "owner")
+    assert client.get(path, headers=admin).json()["disk"] == 0
+    assert client.post(path + "/clear", headers=admin).status_code == 204
+    assert client.get("/api/v1/me", headers=user).status_code == 200

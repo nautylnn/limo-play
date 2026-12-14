@@ -484,6 +484,48 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 101,
+      "title": "Cache • Feed / Search • Hits and misses",
+      "type": "stat",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "lp-load"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "alias": "$tag_route • $tag_outcome • $tag_run_id",
+          "query": "SELECT sum(value) FROM \"lp_cache_events\" WHERE $timeFilter AND \"run_id\" =~ /^$run$/ GROUP BY \"run_id\", \"route\", \"outcome\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "wideLayout": true
+      }
     }
   ]
 }

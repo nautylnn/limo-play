@@ -36,3 +36,17 @@ Invoke-LimoLab Stop
 A failed threshold gives a nonzero exit. Stop preserves named volumes. Avoid down -v and volume pruning. History is local and grows over time. No legacy JSON import. To troubleshoot run docker compose -p limoplay-load -f compose.load-test.yml ps or docker logs limoplay-load-grafana-1. Do not expose the fixture or InfluxDB publicly.
 
 See [profiles, 1-1000 VUs, resource monitoring and threshold rationale](THRESHOLDS.md). Ramp is the default. Use -Mode Constant for the original fixed load.
+
+### Reproduce a 300 VU comparison
+
+Start the lab first. Run each line separately and save its run ID.
+
+```powershell
+Invoke-LimoLab Test -Mode Constant -Users 300 -Seconds 30 -Delay 15
+Invoke-LimoLab Test -Mode Constant -Users 300 -Seconds 30 -Delay 15 -WarmFeed
+Invoke-LimoLab Test -Mode Ramp -Users 300 -Seconds 60 -Delay 15
+```
+
+The first and third commands start with empty feed and search caches. The second requests the feed once before measurement and adds "-warmfeed" to the run ID. Search stays cold. Compare like for like. Ramp adds a 30 s climb and a 15 s descent. The five-second HTTP timeout and pass criteria apply to all profiles.
+
+Grafana's Cache panel shows per-run Feed and Search hit/miss counts from the isolated API. A request served after waiting for another fill counts as a hit. Search misses count provider load attempts and feed misses count completed fills. Divide hits by hits plus misses per route. Warm-up is excluded. Setup and teardown probes affect HTTP totals only. Interrupted runs may lack the final cache snapshot. Repeated likes of identical metadata do not rewrite the same row. This workload measures a mix of first writes and repeat likes, not sustained unique writes.

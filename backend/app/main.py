@@ -32,15 +32,28 @@ latest_service = LatestService(settings)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     account_store.initialize()
+    account_store.open()
+    if feed_service.durations:
+        feed_service.durations.wake = asyncio.Event()
+    duration_worker = asyncio.create_task(feed_service.durations.worker()) if feed_service.durations else None
     latest_worker = asyncio.create_task(latest_service.run())
     reset_worker = asyncio.create_task(feed_service.run_periodic_reset(search_service.clear))
+    warmup = asyncio.create_task(feed_service.get_feed()) if settings.warm_feed else None
     try:
         yield
     finally:
-        for worker in (latest_worker, reset_worker):
+        if warmup:
+            warmup.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await warmup
+        await search_service.close()
+        for worker in (latest_worker, reset_worker, duration_worker):
+            if worker is None:
+                continue
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
+        account_store.close()
 
 app = FastAPI(
     title=settings.app_name,
@@ -57,7 +70,7 @@ app.add_middleware(
 )
 app.include_router(streaming_router)
 app.include_router(events_router)
-app.include_router(create_access_router(settings, account_store, metrics, latest_service))
+app.include_router(create_access_router(settings, account_store, metrics, latest_service, feed_service))
 
 
 @app.exception_handler(RequestValidationError)
@@ -67,16 +80,33 @@ async def validation_error(request: Request, error: RequestValidationError):
     return await request_validation_exception_handler(request, error)
 
 
-@app.middleware("http")
-async def collect_metrics(request: Request, call_next):
-    started = monotonic()
-    status = 500
-    try:
-        response = await call_next(request)
-        status = response.status_code
-        return response
-    finally:
-        metrics.record(status, monotonic() - started, request.url.path)
+class RequestMetrics:
+    """Measure HTTP requests inline without creating a task and stream per request."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = monotonic()
+        recorded = False
+
+        async def observed_send(message):
+            nonlocal recorded
+            if message["type"] == "http.response.start":
+                metrics.record(message["status"], monotonic() - started, scope["path"])
+                recorded = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, observed_send)
+        finally:
+            if not recorded:
+                metrics.record(500, monotonic() - started, scope["path"])
+
+
+app.add_middleware(RequestMetrics)
 
 
 @app.get("/health", response_model=HealthResponse)

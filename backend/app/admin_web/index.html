@@ -65,6 +65,13 @@
           <div class="section-head"><h1>Sức khỏe hệ thống</h1><button id="refresh-metrics">Làm mới</button></div>
           <dl id="metrics" class="metrics"></dl>
           <section class="panel">
+            <div class="section-head"><h2>Thời lượng video RSS</h2>
+              <button id="clear-video-cache" type="button">Xóa cache thời lượng</button>
+            </div>
+            <p class="muted">Dữ liệu từ lần tải danh sách gần nhất. RAM giữ 6 giờ, SQLite giữ 30 ngày. Video trực tiếp không tham gia lọc.</p>
+            <dl id="video-cache" class="metrics"></dl>
+          </section>
+          <section class="panel">
             <h2>Kiểm thử hiệu năng</h2>
             <p class="muted">Môi trường thử nghiệm riêng trên laptop chạy Docker. Đăng nhập Grafana để chọn lần chạy và so sánh độ trễ P95, tỷ lệ lỗi và lưu lượng.</p>
             <a class="performance-link" href="http://localhost:3000/d/limo-load" target="_blank" rel="noopener noreferrer">Xem lịch sử kiểm thử ↗</a>

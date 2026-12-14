@@ -8,7 +8,7 @@ import time
 from uvicorn import run
 
 from app import feed, search
-from app.main import account_store, app
+from app.main import account_store, app, feed_service, search_service
 from app.models import MediaCard, MediaType
 from app.providers import PINNED_YTM_PLAYLISTS
 
@@ -49,6 +49,12 @@ async def playlist(*args, **kwargs):
 @app.get("/load-fixture", include_in_schema=False)
 async def fixture():
     return {"mode": "isolated", "users": USERS, "providerDelayMs": round(DELAY_SECONDS * 1000), "playlistId": PINNED_YTM_PLAYLISTS[0][2]}
+
+
+@app.get("/load-cache", include_in_schema=False)
+async def cache_stats():
+    return {route: {"hit": svc.hits, "miss": svc.fills}
+            for route, svc in (("feed", feed_service), ("search", search_service))}
 
 
 if __name__ == "__main__":

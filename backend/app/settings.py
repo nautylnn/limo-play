@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     vnexpress_rss_url: str = "https://vnexpress.net/rss/tin-moi-nhat.rss"
     news_rss_urls: str = DEFAULT_NEWS_RSS_URLS
     provider_timeout_seconds: float = 8.0
+    search_cache_entries: int = Field(default=512, ge=1, le=2048)
+    search_concurrency: int = Field(default=8, ge=1, le=64)
+    warm_feed: bool = False
     cache_ttl_seconds: int = 300
     music_cache_ttl_seconds: int = 43200
     items_per_provider: int = 10
